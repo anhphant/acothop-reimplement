@@ -55,11 +55,16 @@ public:
         static vector<int>    pre_seq;
         static vector<int>    pre_seq_size;
         static vector<uint8_t> pre_picked;
+        static vector<int64_t> pre_weight;
+        static vector<int64_t> pre_profit;
         pre_ls_cost.assign(Colony.antsCount, 0.0);
         pre_seq_size.assign(Colony.antsCount, 0);
         pre_seq.assign((size_t)Colony.antsCount * MAX_CITIES, 0);
-        if (params.local_search_flag > 0)
+        if (params.local_search_flag > 0) {
             pre_picked.assign((size_t)Colony.antsCount * nItems, 0);
+            pre_weight.assign(Colony.antsCount, 0);
+            pre_profit.assign(Colony.antsCount, 0);
+        }
         fprintf(stderr, "[dbg] upd_stat it=%d phase1 start\n", iteration);
         for (int a = 0; a < Colony.antsCount; ++a) {
             Ant& ant = Colony.ants[a];
@@ -71,8 +76,11 @@ public:
             fprintf(stderr, "[dbg] upd_stat it=%d pack ant %d sz=%d done\n", iteration, a, ant.state.sequenceSize);
             pre_seq_size[a] = ant.state.sequenceSize;
             for (int i = 0; i < ant.state.sequenceSize; ++i) pre_seq[(size_t)a * MAX_CITIES + i] = ant.state.sequence[i];
-            if (params.local_search_flag > 0)
+            if (params.local_search_flag > 0) {
                 memcpy(&pre_picked[(size_t)a * nItems], ant.state.packing.picked, nItems);
+                pre_weight[a] = ant.state.packing.totalWeight;
+                pre_profit[a] = ant.state.packing.totalProfit;
+            }
         }
 
         // Phase 2 (matches realbench local_search): LS + repack + revert, per ant.
@@ -96,6 +104,8 @@ public:
                     ant.state.sequenceSize = pre_seq_size[a];
                     for (int i = 0; i < pre_seq_size[a]; ++i) ant.state.sequence[i] = pre_seq[(size_t)a * MAX_CITIES + i];
                     memcpy(ant.state.packing.picked, &pre_picked[(size_t)a * nItems], nItems);
+                    ant.state.packing.totalWeight = pre_weight[a];
+                    ant.state.packing.totalProfit = pre_profit[a];
                 } else {
                     cost = post_ls_cost;
                 }

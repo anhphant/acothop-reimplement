@@ -36,6 +36,7 @@ struct Item {
 };
 
 string name, knapsackType, edgeWeightType;
+bool is_ceil_2d = false;
 long nCities = 0, nItems = 0, capacity = 0;
 double maxTime = 0, minSpeed = 0, maxSpeed = 0;
 
@@ -83,7 +84,7 @@ double distance(Point i, Point j) {
     double yd = i.y - j.y;
     double r = sqrt(xd * xd + yd * yd);
 
-    if (edgeWeightType == "CEIL_2D" || edgeWeightType.find("CEIL_2D") != string::npos) {
+    if (is_ceil_2d) {
         return ceil(r);
     }
     // Default to EUC_2D
@@ -170,6 +171,7 @@ bool readData(const string& path) {
 
     fin.ignore(256, '\n');
     skip(); edgeWeightType = line.substr(17);
+    is_ceil_2d = (edgeWeightType == "CEIL_2D" || edgeWeightType.find("CEIL_2D") != string::npos);
 
     skip();                      // NODE_COORD_SECTION
 
