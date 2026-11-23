@@ -1,0 +1,24 @@
+
+=== fixed-work pr107 (gens=30, time=600s) ===
+topl=0     pack/gen=   0.341ms cons/gen=   0.226ms gens=   30.0 obj=     12386.4 ( +0.00%) rc=0
+topl=0.75  pack/gen=   0.271ms cons/gen=   0.209ms gens=   30.0 obj=     12380.8 ( -0.05%) rc=0
+topl=0.5   pack/gen=   0.425ms cons/gen=   0.233ms gens=   30.0 obj=     12400.6 ( +0.11%) rc=0
+topl=0.25  pack/gen=   0.271ms cons/gen=   0.217ms gens=   30.0 obj=     12274.6 ( -0.90%) rc=0
+topl=0.1   pack/gen=   0.244ms cons/gen=   0.203ms gens=   30.0 obj=     11093.6 (-10.44%) rc=0
+
+=== fixed-work dsj1000 (gens=20, time=600s) ===
+topl=0     pack/gen=   0.888ms cons/gen=   4.276ms gens=   20.0 obj=    131355.0 ( +0.00%) rc=0
+topl=0.75  pack/gen=   0.779ms cons/gen=   3.826ms gens=   20.0 obj=    131355.0 ( +0.00%) rc=0
+topl=0.5   pack/gen=   0.890ms cons/gen=   4.933ms gens=   20.0 obj=    130739.0 ( -0.47%) rc=0
+topl=0.25  pack/gen=   0.773ms cons/gen=   4.158ms gens=   20.0 obj=    120351.8 ( -8.38%) rc=0
+topl=0.1   pack/gen=   0.507ms cons/gen=   4.069ms gens=   20.0 obj=    103496.8 (-21.21%) rc=0
+
+=== fixed-work pla7397 (gens=5, time=600s) ===
+Traceback (most recent call last):
+  File "D:\PhD\THOP-TTP\acothop\optpack\verification\bench_topl.py", line 108, in <module>
+    main()
+    ~~~~^^
+  File "D:\PhD\THOP-TTP\acothop\optpack\verification\bench_topl.py", line 95, in main
+    f"obj={obj:12.1f} ({100*(obj/base_obj-1):+6.2f}%) "
+                             ~~~^~~~~~~~~
+ZeroDivisionError: float division by zero

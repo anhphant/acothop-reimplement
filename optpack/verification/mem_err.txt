@@ -1,0 +1,156 @@
+[0.001s] main: parsed arguments
+[0.002s] main: input file = D:\PhD\THOP-TTP\acothop\instances\dsj1000-thop\dsj1000_01_bsc_01_01.thop
+[0.002s] main: ants = 2, time-limit = 600, local-search = 0
+[0.003s] main: alpha1 = 1, alpha2 = 1, alpha3 = 0, alpha4 = 0
+[0.004s] main: eps1 = 0.1, eps2 = 0.1, rho = 0.1, delta = 1
+[0.006s] main: seed = 7, output = , nnants = 20, nnls = 20
+[0.006s] main: ptries = 3, prune = 1
+[0.007s] thopproblem: loading data from D:\PhD\THOP-TTP\acothop\instances\dsj1000-thop\dsj1000_01_bsc_01_01.thop
+[0.013s] thopproblem: read header -> cities=1000, items=998, capacity=87826, maxTime=2.11247e+08
+[0.014s] thopproblem: loaded 1000 nodes and 998 items
+[0.015s] main: input loaded (1000 cities, 998 items)
+[0.016s] packing: initializing packing structures
+[0.016s] packing: nCities=1000, nItems=998, capacity=87826, minSpeed=0.1, maxSpeed=1
+[0.018s] packing: initialized city map and item buckets, logscore=1
+[0.018s] main: PackingPlan initialized
+[0.018s] aco: initializing ACO solver
+[0.078s] aco: initialized 1001 components and 2 ants
+[0.079s] main: AntColonyOptimization initialized
+[0.081s] main: top-K city aggregation computed (K=8)
+[0.082s] main: heuristic precomputed
+[0.000s] aco: generation 1 start
+[dbg] gen done steps=533 elapsed=0.002
+[dbg] online_delayed done
+[prof] it=1 construction=1.0ms
+[dbg] upd_stat it=1 phase1 start
+[dbg] upd_stat it=1 pack ant 0 sz=456 done
+[dbg] upd_stat it=1 pack ant 1 sz=533 done
+[prof] it=1 pack=0.6ms ls=0.0ms
+[0.003s] aco: generation 1 iter_best with cost 117668 and 533 components, best_so_far = 135742
+[0.005s] aco: generation 2 start
+[dbg] gen done steps=768 elapsed=0.007
+[dbg] online_delayed done
+[prof] it=2 construction=1.4ms
+[dbg] upd_stat it=2 phase1 start
+[dbg] upd_stat it=2 pack ant 0 sz=768 done
+[dbg] upd_stat it=2 pack ant 1 sz=463 done
+[prof] it=2 pack=0.4ms ls=0.0ms
+[0.007s] aco: generation 2 iter_best with cost 114484 and 768 components, best_so_far = 135742
+[0.008s] aco: generation 3 start
+[dbg] gen done steps=711 elapsed=0.010
+[dbg] online_delayed done
+[prof] it=3 construction=1.4ms
+[dbg] upd_stat it=3 phase1 start
+[dbg] upd_stat it=3 pack ant 0 sz=421 done
+[dbg] upd_stat it=3 pack ant 1 sz=711 done
+[prof] it=3 pack=0.7ms ls=0.0ms
+[0.011s] aco: generation 3 iter_best with cost 119482 and 421 components, best_so_far = 135742
+[0.013s] aco: generation 4 start
+[dbg] gen done steps=404 elapsed=0.014
+[dbg] online_delayed done
+[prof] it=4 construction=0.5ms
+[dbg] upd_stat it=4 phase1 start
+[dbg] upd_stat it=4 pack ant 0 sz=404 done
+[dbg] upd_stat it=4 pack ant 1 sz=389 done
+[prof] it=4 pack=0.4ms ls=0.0ms
+[0.015s] aco: generation 4 iter_best with cost 116677 and 404 components, best_so_far = 135742
+[0.016s] aco: generation 5 start
+[dbg] gen done steps=475 elapsed=0.017
+[dbg] online_delayed done
+[prof] it=5 construction=0.9ms
+[dbg] upd_stat it=5 phase1 start
+[dbg] upd_stat it=5 pack ant 0 sz=475 done
+[dbg] upd_stat it=5 pack ant 1 sz=466 done
+[prof] it=5 pack=0.4ms ls=0.0ms
+[0.018s] aco: generation 5 iter_best with cost 122430 and 466 components, best_so_far = 135742
+[0.019s] aco: generation 6 start
+[dbg] gen done steps=882 elapsed=0.020
+[dbg] online_delayed done
+[prof] it=6 construction=1.2ms
+[dbg] upd_stat it=6 phase1 start
+[dbg] upd_stat it=6 pack ant 0 sz=391 done
+[dbg] upd_stat it=6 pack ant 1 sz=882 done
+[prof] it=6 pack=0.4ms ls=0.0ms
+[0.021s] aco: generation 6 iter_best with cost 119799 and 882 components, best_so_far = 135742
+[0.022s] aco: generation 7 start
+[dbg] gen done steps=539 elapsed=0.024
+[dbg] online_delayed done
+[prof] it=7 construction=0.8ms
+[dbg] upd_stat it=7 phase1 start
+[dbg] upd_stat it=7 pack ant 0 sz=539 done
+[dbg] upd_stat it=7 pack ant 1 sz=348 done
+[prof] it=7 pack=0.5ms ls=0.0ms
+[0.024s] aco: generation 7 iter_best with cost 122228 and 539 components, best_so_far = 135742
+[0.025s] aco: generation 8 start
+[dbg] gen done steps=399 elapsed=0.027
+[dbg] online_delayed done
+[prof] it=8 construction=0.8ms
+[dbg] upd_stat it=8 phase1 start
+[dbg] upd_stat it=8 pack ant 0 sz=399 done
+[dbg] upd_stat it=8 pack ant 1 sz=397 done
+[prof] it=8 pack=0.3ms ls=0.0ms
+[0.028s] aco: generation 8 iter_best with cost 118505 and 397 components, best_so_far = 135742
+[0.029s] aco: generation 9 start
+[dbg] gen done steps=673 elapsed=0.030
+[dbg] online_delayed done
+[prof] it=9 construction=0.9ms
+[dbg] upd_stat it=9 phase1 start
+[dbg] upd_stat it=9 pack ant 0 sz=673 done
+[dbg] upd_stat it=9 pack ant 1 sz=292 done
+[prof] it=9 pack=0.4ms ls=0.0ms
+[0.031s] aco: generation 9 iter_best with cost 121911 and 673 components, best_so_far = 135742
+[0.032s] aco: generation 10 start
+[dbg] gen done steps=465 elapsed=0.034
+[dbg] online_delayed done
+[prof] it=10 construction=1.1ms
+[dbg] upd_stat it=10 phase1 start
+[dbg] upd_stat it=10 pack ant 0 sz=465 done
+[dbg] upd_stat it=10 pack ant 1 sz=285 done
+[prof] it=10 pack=0.4ms ls=0.0ms
+[0.035s] aco: generation 10 iter_best with cost 115962 and 285 components, best_so_far = 135742
+[0.036s] aco: generation 11 start
+[dbg] gen done steps=753 elapsed=0.038
+[dbg] online_delayed done
+[prof] it=11 construction=1.6ms
+[dbg] upd_stat it=11 phase1 start
+[dbg] upd_stat it=11 pack ant 0 sz=252 done
+[dbg] upd_stat it=11 pack ant 1 sz=753 done
+[prof] it=11 pack=0.5ms ls=0.0ms
+[0.039s] aco: generation 11 iter_best with cost 131022 and 753 components, best_so_far = 135742
+[0.040s] aco: generation 12 start
+[dbg] gen done steps=687 elapsed=0.042
+[dbg] online_delayed done
+[prof] it=12 construction=1.4ms
+[dbg] upd_stat it=12 phase1 start
+[dbg] upd_stat it=12 pack ant 0 sz=687 done
+[dbg] upd_stat it=12 pack ant 1 sz=593 done
+[prof] it=12 pack=0.5ms ls=0.0ms
+[0.043s] aco: generation 12 iter_best with cost 129692 and 687 components, best_so_far = 135742
+[0.044s] aco: generation 13 start
+[dbg] gen done steps=522 elapsed=0.046
+[dbg] online_delayed done
+[prof] it=13 construction=1.2ms
+[dbg] upd_stat it=13 phase1 start
+[dbg] upd_stat it=13 pack ant 0 sz=522 done
+[dbg] upd_stat it=13 pack ant 1 sz=505 done
+[prof] it=13 pack=0.5ms ls=0.0ms
+[0.046s] aco: generation 13 iter_best with cost 121002 and 505 components, best_so_far = 135742
+[0.048s] aco: generation 14 start
+[dbg] gen done steps=333 elapsed=0.049
+[dbg] online_delayed done
+[prof] it=14 construction=0.7ms
+[dbg] upd_stat it=14 phase1 start
+[dbg] upd_stat it=14 pack ant 0 sz=333 done
+[dbg] upd_stat it=14 pack ant 1 sz=331 done
+[prof] it=14 pack=0.4ms ls=0.0ms
+[0.049s] aco: generation 14 iter_best with cost 116275 and 333 components, best_so_far = 135742
+[0.050s] aco: generation 15 start
+[dbg] gen done steps=472 elapsed=0.051
+[dbg] online_delayed done
+[prof] it=15 construction=0.4ms
+[dbg] upd_stat it=15 phase1 start
+[dbg] upd_stat it=15 pack ant 0 sz=472 done
+[dbg] upd_stat it=15 pack ant 1 sz=320 done
+[prof] it=15 pack=0.3ms ls=0.0ms
+[0.051s] aco: generation 15 iter_best with cost 118313 and 472 components, best_so_far = 135742
+[0.052s] aco: stopping after 16 generations

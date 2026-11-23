@@ -1,0 +1,22 @@
+begin try 0 
+best     135742,        iteration:          1,        time       0.00
+best     135742,        iteration:          2,        time       0.01
+best     135742,        iteration:          3,        time       0.01
+best     135742,        iteration:          4,        time       0.02
+best     135742,        iteration:          5,        time       0.02
+best     135742,        iteration:          6,        time       0.02
+best     135742,        iteration:          7,        time       0.03
+best     135742,        iteration:          8,        time       0.03
+best     135742,        iteration:          9,        time       0.03
+best     135742,        iteration:         10,        time       0.04
+best     135742,        iteration:         11,        time       0.04
+best     135742,        iteration:         12,        time       0.04
+best     135742,        iteration:         13,        time       0.05
+best     135742,        iteration:         14,        time       0.05
+best     135742,        iteration:         15,        time       0.05
+end try 0 
+
+try          0,        best     135742,        found at iteration         11,        found at time       0.05
+
+Best objective: 135742.0000000000
+Runtime: 0.0533330000 s

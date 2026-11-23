@@ -1,0 +1,23 @@
+
+=== fixed-time pr107 (gens=0, time=5s) ===
+topl=0     pack/gen=   0.190ms cons/gen=   0.139ms gens=11532.6 obj=     13112.4 ( +0.00%) rc=0
+topl=0.75  pack/gen=   0.180ms cons/gen=   0.131ms gens=11954.4 obj=     13087.0 ( -0.19%) rc=0
+topl=0.5   pack/gen=   0.179ms cons/gen=   0.142ms gens=11876.8 obj=     13151.4 ( +0.30%) rc=0
+topl=0.25  pack/gen=   0.135ms cons/gen=   0.140ms gens=12574.2 obj=     12920.8 ( -1.46%) rc=0
+topl=0.1   pack/gen=   0.116ms cons/gen=   0.134ms gens=13206.0 obj=     11716.2 (-10.65%) rc=0
+
+=== fixed-time dsj1000 (gens=0, time=10s) ===
+topl=0     pack/gen=   0.738ms cons/gen=   4.043ms gens= 1967.8 obj=    142791.0 ( +0.00%) rc=0
+topl=0.75  pack/gen=   0.728ms cons/gen=   4.137ms gens= 1931.2 obj=    142791.0 ( +0.00%) rc=0
+topl=0.5   pack/gen=   0.675ms cons/gen=   4.091ms gens= 1976.0 obj=    142863.2 ( +0.05%) rc=0
+topl=0.25  pack/gen=   0.575ms cons/gen=   3.977ms gens= 2054.2 obj=    137325.8 ( -3.83%) rc=0
+topl=0.1   pack/gen=   0.467ms cons/gen=   4.084ms gens= 2050.6 obj=    111611.0 (-21.84%) rc=0
+
+=== fixed-time pla7397 (gens=0, time=20s) ===
+topl=0     pack/gen=   3.471ms cons/gen= 209.660ms gens=   93.8 obj=         0.0 (  +nan%) rc=0
+topl=0.75  pack/gen=   2.909ms cons/gen= 200.988ms gens=   97.8 obj=         0.0 (  +nan%) rc=0
+topl=0.5   pack/gen=   2.398ms cons/gen= 198.712ms gens=   99.0 obj=         0.0 (  +nan%) rc=0
+topl=0.25  pack/gen=   1.891ms cons/gen= 202.228ms gens=   98.0 obj=         0.0 (  +nan%) rc=0
+topl=0.1   pack/gen=   1.574ms cons/gen= 200.412ms gens=   98.8 obj=         0.0 (  +nan%) rc=0
+
+wrote verification/topl_bench_ft.csv

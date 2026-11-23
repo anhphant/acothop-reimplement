@@ -1,0 +1,9 @@
+
+=== fixed-work pla7397 (gens=40, time=600s) ===
+topl=0     pack/gen=   3.808ms cons/gen= 250.322ms gens=   40.0 obj=         0.0 (  +nan%) rc=0
+topl=0.75  pack/gen=   2.966ms cons/gen= 216.816ms gens=   40.0 obj=         0.0 (  +nan%) rc=0
+topl=0.5   pack/gen=   2.467ms cons/gen= 219.833ms gens=   40.0 obj=         0.0 (  +nan%) rc=0
+topl=0.25  pack/gen=   1.952ms cons/gen= 220.451ms gens=   40.0 obj=         0.0 (  +nan%) rc=0
+topl=0.1   pack/gen=   1.637ms cons/gen= 220.548ms gens=   40.0 obj=         0.0 (  +nan%) rc=0
+
+wrote verification/topl_bench_pla_fw.csv

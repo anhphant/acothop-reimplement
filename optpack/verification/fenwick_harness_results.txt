@@ -1,0 +1,26 @@
+== debug seed 1
+geometry: collinear=1013 duplicate=1023 huge=1010 tinygrid=955 uniform=999
+bound_accepts(F)=4303883 bound_rejects(F)=4608275
+strict_mismatch(E/L/F/FL)=0 decision_mismatch=0 profit_mismatch=0 weight_mismatch=0 bound_violation=0 feasibility_diff=0 feasibility_violation=0 cap_violation=0 epoch_wraps=319
+coverage: fenwick_checks=70480056 ins_head=2204032 ins_mid=6765496 ins_tail=297316 neg_delta=133072 zero_gap=1014360 max_total_distance=38615386269 (INT32_MAX=2147483647)
+PASS
+rc=0
+== debug seed 2
+geometry: collinear=960 duplicate=1033 huge=1000 tinygrid=1010 uniform=997
+bound_accepts(F)=4144655 bound_rejects(F)=4495874
+strict_mismatch(E/L/F/FL)=0 decision_mismatch=0 profit_mismatch=0 weight_mismatch=0 bound_violation=0 feasibility_diff=0 feasibility_violation=0 cap_violation=0 epoch_wraps=288
+coverage: fenwick_checks=69988344 ins_head=2204520 ins_mid=6618348 ins_tail=294412 neg_delta=129516 zero_gap=1029704 max_total_distance=37666604400 (INT32_MAX=2147483647)
+PASS
+rc=0
+== debug seed 3
+geometry: collinear=1012 duplicate=988 huge=1020 tinygrid=969 uniform=1011
+bound_accepts(F)=4109892 bound_rejects(F)=4664650
+strict_mismatch(E/L/F/FL)=0 decision_mismatch=0 profit_mismatch=0 weight_mismatch=0 bound_violation=0 feasibility_diff=0 feasibility_violation=0 cap_violation=0 epoch_wraps=300
+coverage: fenwick_checks=70516360 ins_head=2189576 ins_mid=6692944 ins_tail=291852 neg_delta=129912 zero_gap=966228 max_total_distance=36990785554 (INT32_MAX=2147483647)
+PASS
+rc=0
+== release seed 99
+geometry: collinear=4067 duplicate=4071 huge=3938 tinygrid=3958 uniform=3966
+bound_accepts(F)=16841649 bound_rejects(F)=18087862
+strict_mismatch(E/L/F/FL)=0 decision_mismatch=0 profit_mismatch=0 weight_mismatch=0 bound_violation=0 feasibility_diff=0 feasibility_violation=0 cap_violation=0 epoch_wraps=1182
+PASS
