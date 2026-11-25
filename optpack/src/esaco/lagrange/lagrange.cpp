@@ -2,10 +2,12 @@
 // (docs/implement_lagrangian.md). R_j only steers the transition rule through
 // city_factor[j] = base_factor[j] * f_j; pack() and the objective are untouched.
 //
-// Step 2 (this file): module skeleton, static preprocessing (dT, detour),
-// potential R_j / factor f_j / heuristic refresh with the A1 multipliers taken
-// from the NN tour (lamT = p(z_NN) / maxTime, lamW = 0, gamma = gamma0).
-// Steps 3-4 add extract() on the best solution and the marginal-price update.
+// Static preprocessing (dT, detour), potential R_j / factor f_j / heuristic
+// refresh. --lag-mode 0 (A1): multipliers fixed from the NN tour
+// (lamT = p(z_NN) / maxTime, lamW = 0, gamma = gamma0), applied once.
+// --lag-mode 1 (A2): every time the source solution changes, extract() its
+// route and re-derive gamma (median G/d) and lamT/lamW (marginal prices of
+// the q least efficient picked items, smoothed), then re-apply f.
 //
 // Invariant: nothing here consumes RNG, and with f == 1 every city_factor is
 // written back bit-identical (base * 1.0), so --lag 1 --lag-alpha 0 must
@@ -31,6 +33,13 @@ public:
     // stats of the last potential computation (for the log line)
     int npos = 0;
     double fmax_seen = 1.0;
+
+    // --- marginal prices (§2.4, mode A2) ---
+    bool lamT_set = false, lamW_set = false;   // first marginal update assigns directly
+    double lamT_new = 0.0, lamW_new = 0.0;     // last raw estimates (log)
+    int nrhoT = 0, nrhoW = 0;
+    char tight = '-';                           // T, W, B(oth), - (none)
+    double rhoT[MAX_ITEMS], rhoW[MAX_ITEMS];
 
     // --- extract(): active route of the source solution (§2.1-2.3) ---
     // A[s]: stations in tour order = cities with >= 1 picked item, plus the
@@ -155,6 +164,65 @@ public:
         return true;
     }
 
+    // median of the q smallest values of v[0..m) (v is reordered)
+    static double median_of_smallest(double* v, int m, int q) {
+        const int k = min(q, m);
+        if (k < m) nth_element(v, v + (k - 1), v + m);
+        return median_inplace(v, k);
+    }
+
+    // §2.4: marginal prices from the extracted route of st (call after extract).
+    // Returns true when lamT / lamW changed.
+    bool marginal_update(const State& st) {
+        if (na == 0) return false;
+        const bool* picked = st.packing.picked;
+        nrhoT = nrhoW = 0;
+        for (int s = 0; s < na; ++s) {
+            const int c = A[s];
+            for (int t = cityItemStart[c]; t < cityItemStart[c + 1]; ++t) {
+                const int k = itemsByCity[t];
+                if (!picked[k] || items[k].weight <= 0) continue;
+                const double p = (double)items[k].profit, w = (double)items[k].weight;
+                rhoW[nrhoW++] = p / w;
+                if (G[s] > 0.0) rhoT[nrhoT++] = p / (w * G[s]);
+            }
+        }
+        const bool tT = uT >= 0.99, tW = uW >= 0.99;
+        const bool sT = uT < 0.95, sW = uW < 0.95;
+        bool updT = false, updW = false, zeroT = false, zeroW = false;
+        if (tT && tW)        { updT = updW = true; tight = 'B'; }
+        else if (tT && sW)   { updT = true; zeroW = true; tight = 'T'; }
+        else if (tW && sT)   { updW = true; zeroT = true; tight = 'W'; }
+        else {
+            tight = '-';
+            if (params.lag_slack_zero && sT && sW) zeroT = zeroW = true;
+            // A multiplier that only carries the NN-tour seed (never estimated
+            // on a colony solution) is dropped when its constraint is slack
+            // (complementary slackness) instead of being kept indefinitely.
+            if (!lamT_set && !tT) zeroT = true;
+            if (!lamW_set && !tW) zeroW = true;
+        }
+        const double b = params.lag_beta;
+        const double oldT = lamT, oldW = lamW;
+        if (updT && nrhoT > 0) {
+            lamT_new = median_of_smallest(rhoT, nrhoT, params.lag_q);
+            lamT = lamT_set ? (1.0 - b) * lamT + b * lamT_new : lamT_new;
+            lamT_set = true;
+        } else if (zeroT) {
+            lamT = 0.0;
+        }
+        if (updW && nrhoW > 0) {
+            lamW_new = median_of_smallest(rhoW, nrhoW, params.lag_q);
+            lamW = lamW_set ? (1.0 - b) * lamW + b * lamW_new : lamW_new;
+            lamW_set = true;
+        } else if (zeroW) {
+            lamW = 0.0;
+        }
+        if (!(lamT >= 0.0 && isfinite(lamT))) lamT = oldT;   // never propagate nan/inf
+        if (!(lamW >= 0.0 && isfinite(lamW))) lamW = oldW;
+        return lamT != oldT || lamW != oldW;
+    }
+
     // Re-extract only when the source solution changed.
     bool refresh_source(int it) {
         const State* st; double cost;
@@ -162,6 +230,7 @@ public:
         if (extracts > 0 && cost == last_src_cost) return false;
         auto t0 = chrono::steady_clock::now();
         extract(*st);
+        src_state = st;
         last_src_cost = cost;
         double ms = chrono::duration<double, milli>(chrono::steady_clock::now() - t0).count();
         char buf[512];
@@ -269,25 +338,46 @@ public:
         ++updates;
     }
 
+    const State* src_state = nullptr;
+
     // Called once before the main loop (it = 0) and at the end of every
-    // generation. Step 3: extract() runs whenever the source solution changed
-    // (logged + checked); multipliers stay A1, so only it == 0 applies f.
+    // lag_period-th generation. extract() runs whenever the source solution
+    // changed (logged + checked). Mode 0 (A1): f applied once at it == 0.
+    // Mode 1 (A2): gamma, lamT, lamW re-derived from the new source; f is
+    // re-applied when any of them changed (and always at it == 0).
     void update(int it) {
         if (!initialized) return;
-        refresh_source(it);
-        if (it != 0) return;                 // A2 (mode 1) lands in step 4
         auto t0 = chrono::steady_clock::now();
+        const bool fresh = refresh_source(it);
+        bool changed = (it == 0);
+        if (params.lag_mode == 1 && fresh && src_state) {
+            const double oldG = gamma, oldWbar = Wbar;
+            if (calib_ok && gamma_obs > 0.0 && isfinite(gamma_obs)) {
+                gamma = gamma_obs;
+                kappa = kappa_obs;
+                Wbar = min(Wbar_obs, (double)capacity);   // keeps sbar > 0
+            }
+            changed |= marginal_update(*src_state);
+            changed |= (gamma != oldG) || (Wbar != oldWbar);
+            // The NN tour only seeds the multipliers: it carries few items, so
+            // G is tiny and its marginal prices are inflated by orders of
+            // magnitude. The first colony solution is assigned directly too.
+            if (it == 0) lamT_set = lamW_set = false;
+        }
+        if (!changed) return;
         apply();
         double ms = chrono::duration<double, milli>(chrono::steady_clock::now() - t0).count();
         log_line(it, ms);
     }
 
     void log_line(int it, double ms) {
-        char buf[512];
+        char buf[640];
         snprintf(buf, sizeof(buf),
-                 "[lag] it=%d lamT=%.6g lamW=%.6g gamma=%.6g kappa=%.4g Wbar=%.6g "
+                 "[lag] it=%d tight=%c uT=%.6f uW=%.6f lamT=%.6g lamW=%.6g lamT_new=%.6g "
+                 "lamW_new=%.6g nrhoT=%d nrhoW=%d gamma=%.6g kappa=%.4g Wbar=%.6g "
                  "Rbar=%.6g npos=%d fmax=%.6g ms=%.3f\n",
-                 it, lamT, lamW, gamma, kappa, Wbar, Rbar, npos, fmax_seen, ms);
+                 it, tight, uT, uW, lamT, lamW, lamT_new, lamW_new, nrhoT, nrhoW,
+                 gamma, kappa, Wbar, Rbar, npos, fmax_seen, ms);
         fputs(buf, stderr);
         if (log_report_file) fputs(buf, log_report_file);
     }

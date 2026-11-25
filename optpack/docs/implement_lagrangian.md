@@ -1,6 +1,6 @@
 # implement_lagrangian.md — cài Lagrangian penalty (Packing Potential $R_j$) vào `optpack/src/esaco`
 
-Ngày: 2026-11-25. Trạng thái: **Bước 1–3 đã xong + test R1, R2, R3 pass** (Bước 2 gồm luôn §3 tính $R_j/f_j$ ⇒ A1 chạy được); Bước 4–6 chưa code.
+Ngày: 2026-11-25. Trạng thái: **Bước 1–4 đã xong**; test R1–R4 pass, R5 **không đạt theo tiêu chí gốc** (xem Bước 4 — λ dịch theo chất lượng lời giải, không dao động); Bước 5 (detour) đã có cờ từ Bước 2, chưa test riêng; Bước 6 chưa code.
 Nguồn lý thuyết: [`lagrangian_packing_potential_steps.md`](lagrangian_packing_potential_steps.md) (gọi tắt **LPS**), [`lagrangian_penalty_cho_nguoi_moi.md`](lagrangian_penalty_cho_nguoi_moi.md), [`lagrangian_penalty_ThOP_references.md`](lagrangian_penalty_ThOP_references.md).
 Đối tượng: `src/esaco/` (`aco.cpp`, `pheromone/pheromone.cpp`, `daemon_actions/optional.cpp`, `main.cpp`, `problem/thopproblem.cpp`).
 
@@ -241,6 +241,15 @@ Kiểm tra trong `main.cpp`: `lag_q ≥ 1`, `0 < lag_beta ≤ 1`, `lag_period �
 - Log mỗi lần update: `[lag] it=… uT=… uW=… lamT=… lamW=… gamma=… kappa=… Wbar=… Rbar=… npos=… fmax=… ms=…`, ghi vào `stderr` và `log_report_file`.
 - **Test R4 (feasibility):** chạy `--lag 1` trên dsj1000 (chặt về capacity) và pla7397 (chặt về thời gian), 3 seed, checker độc lập xác nhận mọi lời giải hợp lệ.
 - **Test R5 (hợp lý):** trên pla7397, $\lambda_T$ ổn định, tức hệ số biến thiên < 20% sau 30 thế hệ; `npos` nằm trong (0, n); không có `nan/inf` trong `city_factor`.
+- **ĐÃ LÀM (2026-11-25):** `marginal_update()` (§2.4: $\rho^T=p/(wG_s)$, $\rho^W=p/w$ trên item picked có $w>0$; $\lambda^{new}$ = median của $q$ giá trị nhỏ nhất; bảng tight T/W/B/− với ngưỡng 0.99/0.95; làm mượt β; chặn nan/inf). `update()` mode 1: khi nguồn đổi → `extract()` → $\gamma=\gamma_{obs}$, $\kappa=\kappa_{obs}$, $\bar W=\min(\bar W_{obs},B)$ nếu `calib` → `marginal_update()` → `apply()` nếu γ/λ/W̄ đổi. Mode 0 giữ nguyên hành vi Bước 2–3. Log `[lag] it=… tight=… uT uW lamT lamW lamT_new lamW_new nrhoT nrhoW gamma … ms`.
+  **Hai chỉnh sửa so với §2.4, phát hiện khi chạy thử:**
+  1. NN tour chỉ là **seed**: nó nhặt ít item (pr107: uW=0.06) nên $G$ nhỏ và $\rho^T$ bị thổi phồng ~150× (λ_T=301 so với ~2 ở lời giải đàn kiến). Sau `update(0)` reset cờ "đã gán" ⇒ lời giải đàn kiến đầu tiên được **gán thẳng**, làm mượt từ lần sau.
+  2. Nếu λ mới chỉ mang giá trị seed và ràng buộc của nó **không chặt** ⇒ đặt 0 (complementary slackness). Trước khi sửa, pla7397 (`--alpha3 1 --alpha4 0.5`, lời giải không chặt gì: uT≈0.25–0.36, uW≈0.15–0.2) giữ λ_T=11.8 từ NN tour suốt run.
+  **Kết quả (seed cố định, mask thời gian):**
+  - Hồi quy: `--lag-mode 0` vs binary Bước 3 `--lag 1`; `--lag 0` vs Bước 3; `--lag 1 --lag-alpha 0` (± detour) vs `--lag 0` — dsj1000 50 gen, pr107_10_unc_10_01 100 gen, pla7397 8 gen → giống hệt (21/21 trên 2 lượt).
+  - R4: 24 run `LAG_CHECK` (dsj1000_01_bsc_01_01 chặt W; pr107_10_unc_10_01 chặt T; pla7397_10_bsc_10_01 `alpha3/4` và `--local-search 0 --esaco3 1`) × {seed 1,2,3, `--lag-detour 1`, `--lag-src 1`, `--lag-slack-zero 1 --lag-alpha 2`}: **mọi lời giải feasible** (`thop_check.py`, profit khớp), 0 oracle mismatch, 0 time violation, 0 nan/inf trong log `[lag]`; 2 run debug (`-D_GLIBCXX_ASSERTIONS -ftrapv`) sạch. Bảng tight đúng kỳ vọng: dsj1000 → W, pr107 → T.
+  - R5 (pr107_10_unc_10_01, 400 gen): `npos` = 105/107 ổn định, không nan/inf, nhưng CV(λ_T, it≥30) = **42% > 20%**. Nguyên nhân không phải dao động: `lamT_new` thô dịch từ ~2 (it 1–33, best ≈264k) lên ~8–11 (it ≥164, best 270k→277k, CV thô ≈8%); λ làm mượt (β=0.2, chỉ cập nhật khi best đổi) đuổi theo chậm (2.3 → 9.2). Đề xuất: đổi tiêu chí R5 thành CV của `lamT_new` sau khi best plateau, và quét `--lag-beta` trong thực nghiệm (§8). pla7397 `alpha3/4`: λ_T=0 từ it 1 (không ràng buộc nào chặt).
+  - Chi phí mỗi update: 0.06 ms (pr107), 0.4–0.8 ms (dsj1000), ~3–9 ms (pla7397) — xa dưới ngân sách 2%/thế hệ.
 
 ### Bước 5: Detour (A3)
 - Bật bằng `--lag-detour 1`. Test: `detour[j] ≥ 0`, không có láng giềng nào là dummy hoặc đích.
