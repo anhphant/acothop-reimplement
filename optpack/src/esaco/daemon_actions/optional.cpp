@@ -57,6 +57,9 @@ public:
         static vector<uint8_t> pre_picked;
         static vector<int64_t> pre_weight;
         static vector<int64_t> pre_profit;
+#ifdef LAG_CHECK
+        static vector<double> pre_time;
+#endif
         pre_ls_cost.assign(Colony.antsCount, 0.0);
         pre_seq_size.assign(Colony.antsCount, 0);
         pre_seq.assign((size_t)Colony.antsCount * MAX_CITIES, 0);
@@ -82,6 +85,10 @@ public:
                 memcpy(&pre_picked[(size_t)a * nItems], ant.state.packing.picked, nItems);
                 pre_weight[a] = ant.state.packing.totalWeight;
                 pre_profit[a] = ant.state.packing.totalProfit;
+#ifdef LAG_CHECK
+                if (pre_time.size() != (size_t)Colony.antsCount) pre_time.assign(Colony.antsCount, 0.0);
+                pre_time[a] = ant.state.packing.totalTime;
+#endif
             }
         }
 
@@ -112,6 +119,9 @@ public:
                     memcpy(ant.state.packing.picked, &pre_picked[(size_t)a * nItems], nItems);
                     ant.state.packing.totalWeight = pre_weight[a];
                     ant.state.packing.totalProfit = pre_profit[a];
+#ifdef LAG_CHECK
+                    ant.state.packing.totalTime = pre_time[a];
+#endif
                 } else {
                     cost = post_ls_cost;
                 }

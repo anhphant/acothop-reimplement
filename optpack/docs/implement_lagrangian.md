@@ -1,6 +1,6 @@
 # implement_lagrangian.md — cài Lagrangian penalty (Packing Potential $R_j$) vào `optpack/src/esaco`
 
-Ngày: 2026-11-25. Trạng thái: **Bước 1–2 đã xong + test R1, R2 pass** (Bước 2 gồm luôn §3 tính $R_j/f_j$ ⇒ A1 chạy được); Bước 3–6 chưa code.
+Ngày: 2026-11-25. Trạng thái: **Bước 1–3 đã xong + test R1, R2, R3 pass** (Bước 2 gồm luôn §3 tính $R_j/f_j$ ⇒ A1 chạy được); Bước 4–6 chưa code.
 Nguồn lý thuyết: [`lagrangian_packing_potential_steps.md`](lagrangian_packing_potential_steps.md) (gọi tắt **LPS**), [`lagrangian_penalty_cho_nguoi_moi.md`](lagrangian_penalty_cho_nguoi_moi.md), [`lagrangian_penalty_ThOP_references.md`](lagrangian_penalty_ThOP_references.md).
 Đối tượng: `src/esaco/` (`aco.cpp`, `pheromone/pheromone.cpp`, `daemon_actions/optional.cpp`, `main.cpp`, `problem/thopproblem.cpp`).
 
@@ -232,6 +232,9 @@ Kiểm tra trong `main.cpp`: `lag_q ≥ 1`, `0 < lag_beta ≤ 1`, `lag_period �
 ### Bước 3: `extract()` + sanity check
 - Cài §2.1–2.2. Viết unit test trên một instance nhỏ (dùng lại bộ test trong `verification/`): so `T` dựng lại với thời gian `pack()` trả về. Cần thêm `pack()` xuất `totalTime` dưới `#ifdef PACK_TRACE`, hoặc tính lại bằng oracle sẵn có trong `verification/`.
 - **Test R3:** với mọi best mới trong 50 thế hệ, kiểm tra `T ≤ maxTime + epsBound` và `|T − T_oracle| ≤ 1e-6·maxTime`.
+- **ĐÃ LÀM (2026-11-25):** `Lagrange::extract(State)` dựng station `A[]` (city có ≥1 item picked, kể cả weight 0, + đích luôn cuối), `wst/Wcum/gap/T` (cùng thứ tự phép tính với sweep của `pack()`: `head·(1/vmax)` rồi `gap/(vmax−ν·Wcum)`), lùi `D/G`, `uT/uW`, `gamma_obs = median G_s/d(A_s,dest)`, `kappa_obs`, `Wbar_obs` (chỉ log; Bước 4 mới dùng; `calib` = có ≥3 station với d>0). Chạy trong `update(it)` mỗi khi nguồn (`--lag-src`) đổi cost; log `[lag-x] ...`; cuối run in `[lag] extracts=… time_violations=…`. Sanity `T > maxTime + 1e-7·max(1,maxTime)` luôn bật (đếm + cảnh báo).
+  **Oracle** chỉ khi build `-DLAG_CHECK`: `Packing.totalTime` = `prefix_time[num_active−1]` của attempt tốt nhất (rỗng: `distance(0,dest)/vmax`), `optional.cpp` lưu/khôi phục nó khi LS revert; `extract()` so `T` và `Wcum` cuối với oracle. Oracle chỉ đúng với cờ packing mặc định (`--interval 0`, prefix luôn exact).
+  Kết quả (seed 7): 6 cấu hình — dsj1000_01_bsc_01_01 50 gen (mặc định; `alpha3/4=1`; chặt capacity, uW≈1), pr107_10_unc_10_01 100 gen và pr107_01_usw_05_01 100 gen `--local-search 0` (chặt time, uT≈1), pla7397_10_bsc_10_01 (8 gen `alpha3=1 alpha4=0.5`; 6 gen `--local-search 0 --esaco3 1`) × `--lag-src {0,1}` + 2 run debug (`-O1 -D_GLIBCXX_ASSERTIONS -ftrapv`): **106 lần check, 0 mismatch, `oracle_max_abs = 0`** (trùng bit), 0 time violation, debug exit bình thường. Hồi quy: so binary Bước 2 ở `--lag 0`, `--lag 1 --lag-alpha 0`, `--lag 1`, và `LAG_CHECK` vs release ở `--lag 1` → stdout/`.sol`/`.sol.log` giống hệt (bỏ dòng `[lag*]`), 30/30. Chi phí extract ≈ 0.02 ms (dsj1000).
 
 ### Bước 4: Multiplier + $R_j$ + $f_j$ (A1, A2)
 - Cài §2.3–2.4, §3.2–3.3, gọi trong main loop như ở §1. Gọi thêm `Lagrange.init()` và `Lagrange.update(0)` trước vòng lặp.

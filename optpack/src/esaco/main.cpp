@@ -288,6 +288,7 @@ int main(int argc, char* argv[]) {
     }
     PROF_STOP(tLoop, P_LOOP);
     log_debug("aco: stopping after ", iteration, " generations");
+    if (params.lag) Lagrange.report();
 #ifdef ESACO_PROF
     prof_report(stderr);
     if (log_report_file) prof_report(log_report_file);

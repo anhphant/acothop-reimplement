@@ -32,6 +32,161 @@ public:
     int npos = 0;
     double fmax_seen = 1.0;
 
+    // --- extract(): active route of the source solution (§2.1-2.3) ---
+    // A[s]: stations in tour order = cities with >= 1 picked item, plus the
+    // destination (always last). Weight is loaded on arrival, so the edge
+    // leaving s is driven with Wcum[s].
+    int na = 0;                      // number of stations
+    int A[MAX_CITIES];
+    int64_t wst[MAX_CITIES];         // picked weight at A[s]
+    int64_t Wcum[MAX_CITIES];        // load after A[s]
+    double gap[MAX_CITIES];          // distance(A[s], A[s+1])
+    double G[MAX_CITIES];            // dT/dw at A[s] (exact gradient at z*)
+    double D[MAX_CITIES];            // remaining route distance from A[s]
+    double T = 0.0;                  // route time of the source solution
+    double head = 0.0;               // distance(0, A[0])
+    double uT = 0.0, uW = 0.0;
+    double gamma_obs = 0.0;          // median G_s / dT(A[s]) (used from step 4)
+    double kappa_obs = 1.0;          // median D_s / dT(A[s]) (log only)
+    double Wbar_obs = 0.0;           // mean Wcum over stations (log only)
+    bool calib_ok = false;           // >= 3 stations with dT > 0
+    double ratio_buf[MAX_CITIES];
+    // sanity / R3 counters
+    long extracts = 0, time_violations = 0;
+#ifdef LAG_CHECK
+    long oracle_checks = 0, oracle_mismatches = 0;
+    double oracle_max_abs = 0.0;
+#endif
+
+    static double median_inplace(double* v, int m) {
+        nth_element(v, v + m / 2, v + m);
+        double hi = v[m / 2];
+        if (m % 2) return hi;
+        double lo = *max_element(v, v + m / 2);
+        return 0.5 * (lo + hi);
+    }
+
+    // Rebuild the route time from (sequence, picked) with one deterministic
+    // pass; never calls pack() (pack() consumes RNG). O(L + items on tour).
+    void extract(const State& st) {
+        const int L = st.sequenceSize;
+        if (L <= 0) { na = 0; return; }
+        const int dest = st.sequence[L - 1];
+        const bool* picked = st.packing.picked;
+        na = 0;
+        for (int i = 0; i < L; ++i) {
+            const int c = st.sequence[i];
+            int64_t ws = 0;
+            bool any = false;
+            for (int t = cityItemStart[c]; t < cityItemStart[c + 1]; ++t) {
+                const int k = itemsByCity[t];
+                if (picked[k]) { ws += items[k].weight; any = true; }
+            }
+            if (any || c == dest) { A[na] = c; wst[na] = ws; ++na; }
+        }
+        // forward: load and time (same operation order as pack()'s sweep)
+        head = (double)distance(0, A[0]);
+        int64_t cw = 0;
+        for (int s = 0; s < na; ++s) { cw += wst[s]; Wcum[s] = cw; }
+        for (int s = 0; s + 1 < na; ++s) gap[s] = (double)distance(A[s], A[s + 1]);
+        gap[na - 1] = 0.0;
+        double t = head * (1.0 / maxSpeed);
+        for (int s = 0; s + 1 < na; ++s) t += gap[s] / (maxSpeed - nu * (double)Wcum[s]);
+        T = t;
+        // backward: remaining distance and exact weight gradient of T
+        D[na - 1] = 0.0;
+        G[na - 1] = 0.0;
+        for (int s = na - 2; s >= 0; --s) {
+            const double v = maxSpeed - nu * (double)Wcum[s];
+            D[s] = gap[s] + D[s + 1];
+            G[s] = nu * gap[s] / (v * v) + G[s + 1];
+        }
+        uT = maxTime > 0.0 ? T / maxTime : 0.0;
+        uW = capacity > 0 ? (double)Wcum[na - 1] / (double)capacity : 0.0;
+
+        // calibration gamma = median G/dT, kappa = median D/dT (stations before dest)
+        int m = 0;
+        for (int s = 0; s + 1 < na; ++s) {
+            const double d = (double)distance(A[s], dest);
+            if (d > 0.0) ratio_buf[m++] = G[s] / d;
+        }
+        calib_ok = m >= 3;
+        if (calib_ok) {
+            gamma_obs = median_inplace(ratio_buf, m);
+            m = 0;
+            for (int s = 0; s + 1 < na; ++s) {
+                const double d = (double)distance(A[s], dest);
+                if (d > 0.0) ratio_buf[m++] = D[s] / d;
+            }
+            kappa_obs = median_inplace(ratio_buf, m);
+        }
+        double sw = 0.0;
+        for (int s = 0; s < na; ++s) sw += (double)Wcum[s];
+        Wbar_obs = sw / na;
+
+        ++extracts;
+        const double epsBoundL = 1e-7 * max(1.0, maxTime);
+        if (T > maxTime + epsBoundL) {
+            ++time_violations;
+            fprintf(stderr, "[lag] WARNING: extracted T=%.6f > maxTime=%.6f\n", T, maxTime);
+        }
+#ifdef LAG_CHECK
+        ++oracle_checks;
+        const double diff = fabs(T - st.packing.totalTime);
+        if (diff > oracle_max_abs) oracle_max_abs = diff;
+        if (diff > 1e-6 * maxTime || Wcum[na - 1] != st.packing.totalWeight) {
+            ++oracle_mismatches;
+            fprintf(stderr, "[lag-check] MISMATCH T=%.9f oracle=%.9f W=%lld oracleW=%lld\n",
+                    T, st.packing.totalTime, (long long)Wcum[na - 1],
+                    (long long)st.packing.totalWeight);
+        }
+#endif
+    }
+
+    // Source solution for the multipliers (--lag-src).
+    bool source(const State*& st, double& cost) const {
+        if (params.lag_src == 1) {
+            if (!Optional.has_restart_best) return false;
+            st = &Optional.restart_best_solution; cost = Optional.restart_best_cost;
+        } else {
+            if (!Optional.has_best_solution) return false;
+            st = &Optional.best_solution; cost = Optional.best_cost;
+        }
+        return true;
+    }
+
+    // Re-extract only when the source solution changed.
+    bool refresh_source(int it) {
+        const State* st; double cost;
+        if (!source(st, cost)) return false;
+        if (extracts > 0 && cost == last_src_cost) return false;
+        auto t0 = chrono::steady_clock::now();
+        extract(*st);
+        last_src_cost = cost;
+        double ms = chrono::duration<double, milli>(chrono::steady_clock::now() - t0).count();
+        char buf[512];
+        snprintf(buf, sizeof(buf),
+                 "[lag-x] it=%d cost=%.0f stations=%d T=%.6g uT=%.6f uW=%.6f "
+                 "gamma_obs=%.6g kappa_obs=%.4g Wbar_obs=%.6g calib=%d ms=%.3f\n",
+                 it, cost, na, T, uT, uW, gamma_obs, kappa_obs, Wbar_obs,
+                 (int)calib_ok, ms);
+        fputs(buf, stderr);
+        if (log_report_file) fputs(buf, log_report_file);
+        return true;
+    }
+
+    void report() {
+        char buf[512];
+        int k = snprintf(buf, sizeof(buf), "[lag] extracts=%ld time_violations=%ld",
+                         extracts, time_violations);
+#ifdef LAG_CHECK
+        snprintf(buf + k, sizeof(buf) - k, " oracle_checks=%ld oracle_mismatches=%ld "
+                 "oracle_max_abs=%.3g", oracle_checks, oracle_mismatches, oracle_max_abs);
+#endif
+        fputs(buf, stderr); fputc('\n', stderr);
+        if (log_report_file) { fputs(buf, log_report_file); fputc('\n', log_report_file); }
+    }
+
     void init() {
         const int dest = (int)nCities - 1;
         const int dummy = (int)nCities;
@@ -71,7 +226,7 @@ public:
         lamT = (Optional.has_best_solution && maxTime > 0.0)
                    ? Optional.best_cost / maxTime : 0.0;
         lamW = 0.0;
-        last_src_cost = Optional.has_best_solution ? Optional.best_cost : -INF;
+        last_src_cost = -INF;    // first update() always extracts
         initialized = true;
     }
 
@@ -115,10 +270,12 @@ public:
     }
 
     // Called once before the main loop (it = 0) and at the end of every
-    // generation. Step 2: A1 only (multipliers fixed), so only it == 0 acts.
+    // generation. Step 3: extract() runs whenever the source solution changed
+    // (logged + checked); multipliers stay A1, so only it == 0 applies f.
     void update(int it) {
         if (!initialized) return;
-        if (it != 0) return;                 // A2 (mode 1) lands in steps 3-4
+        refresh_source(it);
+        if (it != 0) return;                 // A2 (mode 1) lands in step 4
         auto t0 = chrono::steady_clock::now();
         apply();
         double ms = chrono::duration<double, milli>(chrono::steady_clock::now() - t0).count();

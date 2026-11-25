@@ -26,6 +26,11 @@ void packTraceEnd(int64_t profit, int64_t weight, int pickedCount);
 struct Packing {
     bool picked[MAX_ITEMS];
     int64_t totalWeight = 0, totalProfit = 0;
+#ifdef LAG_CHECK
+    // Test oracle (implement_lagrangian.md, test R3): route time of the
+    // returned packing as measured by pack()'s own sweep (default flags).
+    double totalTime = 0.0;
+#endif
 };
 
 struct PackParameter {
@@ -411,7 +416,10 @@ Packing pack(const int* tour, int tourLen) {
     }
 
     int64_t best_profit = 0;
-    int best_picked_cnt = 0;        // reset EVERY call (must not leak between calls)
+#ifdef LAG_CHECK
+    double lagBestTime = (double)distance(0, dest_node) * (1.0 / maxSpeed);   // empty packing
+#endif
+    int best_picked_cnt = 0;       // reset EVERY call (must not leak between calls)
     int64_t best_total_weight = 0;
     const double EPSILON = 1e-9;
     const double inv_vmax = 1.0 / maxSpeed;
@@ -827,6 +835,9 @@ Packing pack(const int* tour, int tourLen) {
 
         if (total_profit > best_profit) {
             best_profit = total_profit;
+#ifdef LAG_CHECK
+            lagBestTime = prefix_time[num_active - 1];
+#endif
             if (packParams.sparse != 0) {
                 best_picked_cnt = num_picked;
                 memcpy(best_picked_idx, picked_items, num_picked * sizeof(int));
@@ -856,6 +867,9 @@ Packing pack(const int* tour, int tourLen) {
     for (int i = 0; i < tourLen; ++i) in_tour[tour[i]] = false;
 
     best.totalProfit = best_profit;
+#ifdef LAG_CHECK
+    best.totalTime = lagBestTime;
+#endif
     if (packParams.sparse != 0) {
         memset(best.picked, 0, (size_t)max<long>(0, nItems));
         for (int p = 0; p < best_picked_cnt; ++p)
