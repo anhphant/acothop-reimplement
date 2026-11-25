@@ -36,6 +36,17 @@ public:
     int esaco = 0;   // ESACO S1: pheromone-aware LS candidate injection (0=off, 1=on)
     int esaco2 = 0;  // ESACO S2: sparse pheromone store — evicted arc resets to tau_0
     int esaco3 = 0;  // ESACO S3: 3-tier transition rule (0=off, 1=on)
+    // Lagrangian packing potential (docs/implement_lagrangian.md). lag=0 keeps baseline.
+    int lag = 0;              // 0 = off, 1 = city_factor *= f_j
+    double lag_alpha = 1.0;   // exponent of f_j = (1 + R_j/Rbar)^lag_alpha
+    int lag_mode = 1;         // 0 = fixed lambdas (A1), 1 = marginal price + smoothing (A2)
+    int lag_q = 50;           // |A_q| marginal items
+    double lag_beta = 0.2;    // smoothing factor
+    int lag_detour = 0;       // 1 = subtract fixed insertion detour (A3)
+    int lag_period = 1;       // update every N generations
+    int lag_src = 0;          // 0 = best-so-far, 1 = restart-best
+    int lag_slack_zero = 0;   // 1 = lambdas -> 0 when no constraint is tight
+    double lag_fmax = 1e6;    // cap on f_j
     string logfile = "";
 } params;
 

@@ -1,6 +1,6 @@
 # implement_lagrangian.md — cài Lagrangian penalty (Packing Potential $R_j$) vào `optpack/src/esaco`
 
-Ngày: 2026-11-25. Trạng thái: **Bước 1 đã xong + test R1 pass**; Bước 2–6 chưa code.
+Ngày: 2026-11-25. Trạng thái: **Bước 1–2 đã xong + test R1, R2 pass** (Bước 2 gồm luôn §3 tính $R_j/f_j$ ⇒ A1 chạy được); Bước 3–6 chưa code.
 Nguồn lý thuyết: [`lagrangian_packing_potential_steps.md`](lagrangian_packing_potential_steps.md) (gọi tắt **LPS**), [`lagrangian_penalty_cho_nguoi_moi.md`](lagrangian_penalty_cho_nguoi_moi.md), [`lagrangian_penalty_ThOP_references.md`](lagrangian_penalty_ThOP_references.md).
 Đối tượng: `src/esaco/` (`aco.cpp`, `pheromone/pheromone.cpp`, `daemon_actions/optional.cpp`, `main.cpp`, `problem/thopproblem.cpp`).
 
@@ -225,6 +225,9 @@ Kiểm tra trong `main.cpp`: `lag_q ≥ 1`, `0 < lag_beta ≤ 1`, `lag_period �
 - `class Lagrange { init(); update(int it); extract(const State&); ... } Lagrange;`
 - Trạng thái: `lamT, lamW, gamma, kappa, Wbar, Rbar`, `last_src_cost` (để phát hiện best mới), các mảng `dT, detour, R` (cỡ `MAX_CITIES`), `A, wst, Wcum, G, D` (cỡ `MAX_CITIES`), `rho` (cỡ `MAX_ITEMS`).
 - **Test R2:** `--lag 1 --lag-alpha 0` cho kết quả bit-exact với `--lag 0`, vì `pow(x, 0) = 1` và `base*1.0 = base`. Test này bắt mọi chỗ vô tình tiêu thụ RNG hoặc làm đổi `total_nn`.
+- **ĐÃ LÀM (2026-11-25):** `lagrange/lagrange.cpp` (include sau `optional.cpp`) với `init()` (dT, detour bỏ dummy/đích, cảnh báo nếu `max_j w(I(j)) > capacity`, multiplier A1: $\lambda_T=p(z_{NN})/T_{\max}$, $\lambda_W=0$, $\gamma=\gamma_0$), `apply()` (§3.2–3.3: $R_j$, $f_j$ kẹp `lag_fmax`, $f_{\text{dest}}=f_{\text{dummy}}=1$, `city_factor = base·f`, `refresh_heuristic()`), `update(it)` (hiện chỉ chạy ở `it=0`; A2 thuộc Bước 3–4), log `[lag] ...` ra stderr + `.sol.log`. 10 cờ `--lag*` trong `Parameter` + parse + validate; khối `--lag*` trong header `.sol.log` chỉ in khi `--lag 1` để `--lag 0` giữ byte-identical. **Lệch kế hoạch:** §3 (vốn ở Bước 4) làm luôn ở đây, nếu không R2 không kiểm tra được gì.
+  Kết quả (seed 7, mask thời gian, bỏ dòng `[lag]`/`--lag*`): 4 cấu hình (dsj1000_01_bsc_01_01 60 gen: mặc định, `--alpha3 1 --alpha4 1`; pla7397_10_bsc_10_01 8 gen: `--alpha3 1 --alpha4 0.5`, `--local-search 0 --esaco3 1`) × {binary Bước 1 vs `--lag 0`; `--lag 0` vs `--lag 1 --lag-alpha 0`; vs `--lag 1 --lag-alpha 0 --lag-detour 1`} → stdout/`.sol`/`.sol.log` **giống hệt** (36/36).
+  Smoke A1 (`--lag-alpha 1`, 1 seed — **chưa có ý nghĩa thống kê**): dsj1000 mặc định 142896 → 143931 (+0.7%), `alpha3/4` 136525 → 141320 (+3.5%); pla7397 `alpha3/4` 11164069 → 12895544 (+15.5%), `--local-search 0` 26720250 → 26428665 (−1.1%). `thop_check.py`: mọi lời giải feasible, profit khớp. Chi phí `apply()`: 0.4 ms (dsj1000), 3–9 ms (pla7397).
 
 ### Bước 3: `extract()` + sanity check
 - Cài §2.1–2.2. Viết unit test trên một instance nhỏ (dùng lại bộ test trong `verification/`): so `T` dựng lại với thời gian `pack()` trả về. Cần thêm `pack()` xuất `totalTime` dưới `#ifdef PACK_TRACE`, hoặc tính lại bằng oracle sẵn có trong `verification/`.

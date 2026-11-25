@@ -44,6 +44,7 @@ bool termination_criterion();
 void fill_best_tour_succ(long int* succ, long int size);   // defined in daemon_actions/optional.cpp
 #include "ls/ls.cpp"
 #include "daemon_actions/optional.cpp"
+#include "lagrange/lagrange.cpp"
 
 bool termination_criterion() {
     return elapsed_time() >= params.time_limit;

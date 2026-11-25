@@ -76,7 +76,17 @@ int main(int argc, char* argv[]) {
         else if (a == "--esaco")                                 p.esaco = stoi(v);
         else if (a == "--esaco2")                                p.esaco2 = stoi(v);
         else if (a == "--esaco3")                                p.esaco3 = stoi(v);
-        else if (a == "--step-online")                           p.flag_online_step_by_step_pheromone_update = stoi(v);
+        else if (a == "--lag")                                   p.lag = stoi(v);
+        else if (a == "--lag-alpha")                             p.lag_alpha = stod(v);
+        else if (a == "--lag-mode")                              p.lag_mode = stoi(v);
+        else if (a == "--lag-q")                                 p.lag_q = stoi(v);
+        else if (a == "--lag-beta")                              p.lag_beta = stod(v);
+        else if (a == "--lag-detour")                            p.lag_detour = stoi(v);
+        else if (a == "--lag-period")                            p.lag_period = stoi(v);
+        else if (a == "--lag-src")                               p.lag_src = stoi(v);
+        else if (a == "--lag-slack-zero")                        p.lag_slack_zero = stoi(v);
+        else if (a == "--lag-fmax")                              p.lag_fmax = stod(v);
+        else if (a == "--step-online")                          p.flag_online_step_by_step_pheromone_update = stoi(v);
         else if (a == "--delayed-online")                        p.flag_online_delayed_pheromone_update = stoi(v);
         else if (a == "--tries" || a == "--tours" || a == "--optimum" ||
                  a == "--q0" || a == "--elitistants" || a == "--rasranks" ||
@@ -105,6 +115,14 @@ int main(int argc, char* argv[]) {
         p.nn_ls < 1 || p.nn_ls > MAX_KN ||
         p.local_search_flag < 0 || p.local_search_flag > 3) {
         log_debug("main: error: invalid parameter range (ants/time/rho/eps/nnants/nnls/local-search).");
+        return 1;
+    }
+
+    if (p.lag < 0 || p.lag > 1 || p.lag_mode < 0 || p.lag_mode > 1 ||
+        p.lag_q < 1 || !(p.lag_beta > 0.0 && p.lag_beta <= 1.0) ||
+        p.lag_period < 1 || !(p.lag_alpha >= 0.0) || !(p.lag_fmax >= 1.0) ||
+        p.lag_src < 0 || p.lag_src > 1) {
+        log_debug("main: error: invalid --lag* parameter (lag/mode/q/beta/period/alpha/fmax/src).");
         return 1;
     }
 
@@ -160,6 +178,18 @@ int main(int argc, char* argv[]) {
             fprintf(log_report_file, "--lazy-suffix        %d\n", p.lazySuffix);
             fprintf(log_report_file, "--topl               %g\n", p.topL);
             fprintf(log_report_file, "--fenwick-distance   %d\n", p.fenwickDistance);
+            if (p.lag) {   // printed only when on, so --lag 0 logs stay byte-identical
+                fprintf(log_report_file, "--lag                %d\n", p.lag);
+                fprintf(log_report_file, "--lag-alpha          %g\n", p.lag_alpha);
+                fprintf(log_report_file, "--lag-mode           %d\n", p.lag_mode);
+                fprintf(log_report_file, "--lag-q              %d\n", p.lag_q);
+                fprintf(log_report_file, "--lag-beta           %g\n", p.lag_beta);
+                fprintf(log_report_file, "--lag-detour         %d\n", p.lag_detour);
+                fprintf(log_report_file, "--lag-period         %d\n", p.lag_period);
+                fprintf(log_report_file, "--lag-src            %d\n", p.lag_src);
+                fprintf(log_report_file, "--lag-slack-zero     %d\n", p.lag_slack_zero);
+                fprintf(log_report_file, "--lag-fmax           %g\n", p.lag_fmax);
+            }
             fprintf(log_report_file, "--time               %.2f\n", p.time_limit);
             fprintf(log_report_file, "--seed               %d\n", p.seed);
             fprintf(log_report_file, "--optimum            1\n");
@@ -207,6 +237,12 @@ int main(int argc, char* argv[]) {
     { PROF_START(t); Pheromone.compute_heuristic(); PROF_STOP(t, P_INIT_HEUR); }
     log_debug("main: heuristic precomputed");
 
+    if (params.lag) {
+        Lagrange.init();
+        Lagrange.update(0);
+        log_debug("main: Lagrangian potential initialized");
+    }
+
     start_time = chrono::steady_clock::now();
 
     // Initial total information (matches realbench init_try: compute_total_information).
@@ -245,6 +281,8 @@ int main(int argc, char* argv[]) {
         // unchanged city_factor[] must be a bit-exact no-op.
         Pheromone.refresh_heuristic();
 #endif
+        if (params.lag && iteration % params.lag_period == 0)
+            Lagrange.update(iteration);
         PROF_ADD(C_GENS, 1);
         iteration++;
     }
