@@ -1,6 +1,6 @@
 # implement_lagrangian.md — cài Lagrangian penalty (Packing Potential $R_j$) vào `optpack/src/esaco`
 
-Ngày: 2026-11-25. Trạng thái: **Bước 1–4 đã xong**; test R1–R4 pass, R5 **không đạt theo tiêu chí gốc** (xem Bước 4 — λ dịch theo chất lượng lời giải, không dao động); Bước 5 (detour) đã có cờ từ Bước 2, chưa test riêng; Bước 6 chưa code.
+Ngày: 2026-11-25. Trạng thái: **Bước 1–5 đã xong**; test R1–R4 và test detour pass, R5 **không đạt theo tiêu chí gốc** (xem Bước 4 — λ dịch theo chất lượng lời giải, không dao động); Bước 6 chưa code (tùy chọn, chỉ làm nếu thực nghiệm §8 cho thấy A2/A3 có lợi).
 Nguồn lý thuyết: [`lagrangian_packing_potential_steps.md`](lagrangian_packing_potential_steps.md) (gọi tắt **LPS**), [`lagrangian_penalty_cho_nguoi_moi.md`](lagrangian_penalty_cho_nguoi_moi.md), [`lagrangian_penalty_ThOP_references.md`](lagrangian_penalty_ThOP_references.md).
 Đối tượng: `src/esaco/` (`aco.cpp`, `pheromone/pheromone.cpp`, `daemon_actions/optional.cpp`, `main.cpp`, `problem/thopproblem.cpp`).
 
@@ -253,6 +253,9 @@ Kiểm tra trong `main.cpp`: `lag_q ≥ 1`, `0 < lag_beta ≤ 1`, `lag_period �
 
 ### Bước 5: Detour (A3)
 - Bật bằng `--lag-detour 1`. Test: `detour[j] ≥ 0`, không có láng giềng nào là dummy hoặc đích.
+- **ĐÃ LÀM (2026-11-25):** cách tính detour có từ Bước 2; Bước 5 thêm thống kê + kiểm chứng. Khi `--lag-detour 1`, `init()` in `[lag] detour: cities pos zero none clamped_neg skipped_dummy skipped_dest mean max` (stderr + `.sol.log`). Dưới `-DLAG_CHECK` thêm `check_bad_nb` (láng giềng là dummy/đích/chính nó/trùng nhau), `check_neg_or_nan`, `check_brute_mismatch` (quét toàn bộ city: hai khoảng cách nhỏ nhất tới $j$, bỏ $j$ và đích, phải bằng $d(j,a)\le d(j,b)$ — so khoảng cách, không so id vì hòa có thể chọn id khác).
+  Kết quả: 8 instance — pr107 ×3, dsj1000 ×2 (EUC_2D), d2103_10_unc_10_01, pla7397_10_bsc_10_01, pla33810_10_bsc_10_01 (CEIL_2D) — **0** bad neighbour, **0** âm/nan, **0** brute mismatch, `none=0`, `clamped_neg=0` (không gặp vi phạm tam giác). Dummy bị bỏ đúng 1 lần (láng giềng của depot), đích 2–3 lần. Tỷ lệ detour = 0: pr107 16/106, d2103 1001/2102, pla7397 2727/7396, pla33810 10787/33809 (điểm thẳng hàng trên lưới); dsj1000 mean 11104, max 116395.
+  Hồi quy: binary Bước 4 vs mới, `--lag 1 --lag-detour 1` và `--lag 0` (pr107 100 gen, dsj1000 50 gen) → stdout/`.sol`/`.sol.log` giống hệt; dòng `[lag]` giống hệt ngoài dòng `detour:` và `ms=`. R4 với detour bật: pr107_10_unc_10_01 seed 1–3, pr107_05_usw_05_02 `--local-search 0`, pla7397 `--local-search 0 --esaco3 1` seed 1–2, 1 run debug (`-D_GLIBCXX_ASSERTIONS -ftrapv`, `--lag-alpha 2`) → mọi lời giải feasible (`thop_check.py`), 0 oracle mismatch, 0 nan/inf. Detour có tác dụng khi λ_T > 0 (pr107: R̄ 1279 → 1127 ở it=0, quỹ đạo khác) và không tác dụng khi λ_T = 0 (dsj1000, chặt W) — đúng thiết kế.
 
 ### Bước 6 (tùy chọn, chỉ làm nếu A2/A3 có lợi): biến thể phụ thuộc trạng thái (A4)
 - Cần đổi `Ant::move_next`: nhân thêm hệ số theo `current` vào `prob_ptr[i]`. Việc này **phá cache `total_nn`** vì giá trị không còn chỉ phụ thuộc $(i,k)$. Chi phí thêm mỗi bước khoảng K lần nhân. Hiện chỉ ghi nhận ý tưởng, tách thành tài liệu riêng khi tới lúc làm.

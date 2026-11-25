@@ -260,20 +260,57 @@ public:
         const int dest = (int)nCities - 1;
         const int dummy = (int)nCities;
         int64_t maxCityW = 0;
+        // detour statistics (A3, step 5)
+        long dtPos = 0, dtZero = 0, dtNone = 0, dtSkipDummy = 0, dtSkipDest = 0, dtClamped = 0;
+        double dtSum = 0.0, dtMax = 0.0;
+#ifdef LAG_CHECK
+        long dtBadNb = 0, dtBruteMismatch = 0, dtNegOrNan = 0;
+#endif
         for (int j = 0; j < (int)nCities; ++j) {
             dT[j] = (double)distance(j, dest);
             detour[j] = 0.0;
             if (params.lag_detour && j != dest) {
+                // two nearest neighbours of j in knn order, skipping the dummy
+                // node (it sits at "distance 0" next to start/dest) and dest
                 int a = -1, b = -1;
                 for (int k = 0; k < NN_ANTS && b < 0; ++k) {
                     int c = knn[j][k];
-                    if (c == dummy || c == dest || c == j) continue;
+                    if (c == dummy) { ++dtSkipDummy; continue; }
+                    if (c == dest) { ++dtSkipDest; continue; }
+                    if (c == j) continue;
                     if (a < 0) a = c; else b = c;
                 }
                 if (b >= 0) {
                     double d = (double)distance(a, j) + (double)distance(j, b)
                              - (double)distance(a, b);
+                    if (d < 0.0) ++dtClamped;     // lround/ceil can break the triangle inequality
                     detour[j] = d > 0.0 ? d : 0.0;
+                    if (detour[j] > 0.0) ++dtPos; else ++dtZero;
+                    dtSum += detour[j];
+                    dtMax = max(dtMax, detour[j]);
+#ifdef LAG_CHECK
+                    if (a == dummy || a == dest || a == j || b == dummy || b == dest ||
+                        b == j || a == b || a < 0 || b < 0 || a >= (int)nCities || b >= (int)nCities)
+                        ++dtBadNb;
+                    if (!(detour[j] >= 0.0) || !isfinite(detour[j])) ++dtNegOrNan;
+                    // brute force: the two smallest distances to j over all
+                    // valid cities must equal d(j,a) <= d(j,b) (ties may pick
+                    // different ids, so compare distances, not ids)
+                    long d1 = LONG_MAX, d2 = LONG_MAX;
+                    for (int c = 0; c < (int)nCities; ++c) {
+                        if (c == j || c == dest) continue;
+                        long dc = distance(j, c);
+                        if (dc < d1) { d2 = d1; d1 = dc; } else if (dc < d2) d2 = dc;
+                    }
+                    if ((long)distance(j, a) != d1 || (long)distance(j, b) != d2) {
+                        ++dtBruteMismatch;
+                        if (dtBruteMismatch <= 5)
+                            fprintf(stderr, "[lag-check] detour nb mismatch j=%d a=%d(%d) b=%d(%d) brute=%ld,%ld\n",
+                                    j, a, distance(j, a), b, distance(j, b), d1, d2);
+                    }
+#endif
+                } else {
+                    ++dtNone;
                 }
             }
             int64_t w = 0;
@@ -284,6 +321,22 @@ public:
             f[j] = 1.0;
         }
         dT[dummy] = 0.0; detour[dummy] = 0.0; R[dummy] = 0.0; f[dummy] = 1.0;
+        if (params.lag_detour) {
+            char buf[512];
+            int k = snprintf(buf, sizeof(buf),
+                "[lag] detour: cities=%ld pos=%ld zero=%ld none=%ld clamped_neg=%ld "
+                "skipped_dummy=%ld skipped_dest=%ld mean=%.6g max=%.6g",
+                (long)nCities - 1, dtPos, dtZero, dtNone, dtClamped, dtSkipDummy,
+                dtSkipDest, (dtPos + dtZero) ? dtSum / (dtPos + dtZero) : 0.0, dtMax);
+#ifdef LAG_CHECK
+            snprintf(buf + k, sizeof(buf) - k, " check_bad_nb=%ld check_neg_or_nan=%ld "
+                     "check_brute_mismatch=%ld", dtBadNb, dtNegOrNan, dtBruteMismatch);
+#else
+            (void)k;
+#endif
+            fputs(buf, stderr); fputc('\n', stderr);
+            if (log_report_file) { fputs(buf, log_report_file); fputc('\n', log_report_file); }
+        }
         if (maxCityW > capacity)
             log_debug("lag: warning: max city item weight ", maxCityW,
                       " > capacity ", capacity, " (closed-form R_j assumes B >= w(I(j)))");
