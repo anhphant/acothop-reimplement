@@ -240,6 +240,11 @@ int main(int argc, char* argv[]) {
                 Pheromone.compute_total_information();
             PROF_STOP(t, P_TOTALINFO);
         }
+#ifdef LAG_REFRESH_TEST
+        // Test-only (implement_lagrangian.md, Buoc 1): refreshing with an
+        // unchanged city_factor[] must be a bit-exact no-op.
+        Pheromone.refresh_heuristic();
+#endif
         PROF_ADD(C_GENS, 1);
         iteration++;
     }

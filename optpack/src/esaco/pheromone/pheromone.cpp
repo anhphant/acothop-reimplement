@@ -4,6 +4,10 @@ using namespace std;
 // Heuristic is computed on the fly (no O(n^2) matrix). The item part is
 // precomputed per city once; the distance part uses distance() directly.
 double city_factor[MAX_CITIES];
+// Static item part of city_factor (alpha3/alpha4 top-K factor), saved by
+// compute_heuristic(). Lagrangian penalty sets city_factor = base_factor * f_j
+// and then calls refresh_heuristic(); with f_j == 1 nothing changes.
+double base_factor[MAX_CITIES];
 double nn_heur[MAX_CITIES][MAX_KN];   // precomputed heuristic_ij(i, knn[i][k])
 
 double heuristic_ij(int i, int j) {
@@ -125,7 +129,16 @@ public:
             double profit_factor = (params.alpha4 > 0.0 && d_profit > 0.0) ? pow(d_profit, params.alpha4) : 1.0;
             double weight_factor = (params.alpha3 > 0.0) ? pow(1.0 / (w + params.eps2), params.alpha3) : 1.0;
             city_factor[j] = weight_factor * profit_factor;
+            base_factor[j] = city_factor[j];
         }
+        refresh_heuristic();
+    }
+
+    // Recompute the cached kNN heuristic (nn_heur) and transition values
+    // (total_nn) from the current city_factor[]. Must be called after any
+    // change to city_factor[]; heuristic_ij() (tier-2/3, full scan) reads
+    // city_factor[] directly and needs no refresh. Consumes no RNG.
+    void refresh_heuristic() {
         for (int i = 0; i < n; ++i)
             for (int k = 0; k < NN_ANTS; ++k)
                 nn_heur[i][k] = heuristic_ij(i, knn[i][k]);
