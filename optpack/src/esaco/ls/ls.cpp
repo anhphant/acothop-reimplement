@@ -109,6 +109,7 @@ static long int ls_city_k = 0;
 static int ls_city_nn_ready = 0;
 
 static void build_city_nn(void) {
+    PROF_START(tCity);
     long int k = LS_MAX(nn_ls, nn_ants);
     long int m = (long int)nCities;
     if (k >= m) k = m - 1;
@@ -128,6 +129,7 @@ static void build_city_nn(void) {
         ls_sort2(dv, hv, 0, m - 1);
         for (i = 0; i < k; ++i) ls_nn_city[city][i] = hv[i];
     }
+    PROF_STOP(tCity, P_LS_CITYNN);
 }
 
 /* --- compute_local_nn_lists (realbench ls.c) --- */
@@ -217,7 +219,9 @@ void two_opt_first(long int *tour, long int t_size) {
     long int *original_tour = (long int *) malloc(n * sizeof(long int));
     for (i = 0; i < n; i++) { original_tour[i] = tour[i]; }
     ls_city_map = original_tour;
+    PROF_START(tNn);
     long int **nn_list = compute_local_nn_lists(tour, n);
+    PROF_STOP(tNn, P_LS_NNLIST);
     for (i = 0; i < n; i++) tour[i] = i;
     local_nn_ls = LS_MIN(n - 1, nn_ls);
 
@@ -318,7 +322,9 @@ void two_h_opt_first(long int *tour, long int t_size) {
     long int *original_tour = (long int *) malloc(n * sizeof(long int));
     for (i = 0; i < n; i++) { original_tour[i] = tour[i]; }
     ls_city_map = original_tour;
+    PROF_START(tNn);
     long int **nn_list = compute_local_nn_lists(tour, n);
+    PROF_STOP(tNn, P_LS_NNLIST);
     for (i = 0; i < n; i++) tour[i] = i;
     local_nn_ls = LS_MIN(n - 1, nn_ls);
 
@@ -484,7 +490,9 @@ void three_opt_first(long int *tour, long int t_size) {
     long int *original_tour = (long int *) malloc(n * sizeof(long int));
     for (i = 0; i < n; i++) { original_tour[i] = tour[i]; }
     ls_city_map = original_tour;
+    PROF_START(tNn);
     long int **nn_list = compute_local_nn_lists(tour, n);
+    PROF_STOP(tNn, P_LS_NNLIST);
     for (i = 0; i < n; i++) tour[i] = i;
     local_nn_ls = LS_MIN(n - 1, nn_ls);
 

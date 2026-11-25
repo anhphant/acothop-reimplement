@@ -351,6 +351,9 @@ static void rebuildExactPrefixState(const int* tour, int num_active) {
 // O(N) Knapsack packing evaluation with bit-for-bit equivalence to original.
 Packing pack(const int* tour, int tourLen) {
     PACK_TOTAL_START(tPackStart);
+    PROF_START(tPkSetup);
+    PROF_ADD(C_PACK_CALLS, 1);
+    PROF_ADD(C_PACK_TOURLEN, tourLen);
     Packing best;
     memset(best.picked, 0, (size_t)max<long>(0, nItems));
 
@@ -419,7 +422,10 @@ Packing pack(const int* tour, int tourLen) {
     const bool bndOn = packParams.bounds != 0 && packParams.edgecache != 0;
     const bool useFenwick = bndOn && packParams.fenwickDistance != 0;
 
+    PROF_STOP(tPkSetup, P_PK_SETUP);
+    PROF_ADD(C_PACK_TOURITEMS, tour_items_count);
     for (int attempt = 0; attempt < packParams.ptries; attempt++) {
+        PROF_START(tPkScore);
         // random θ δ γ (identical RNG sequence)
         double theta = ran01(&seed);
         double delta = ran01(&seed);
@@ -467,6 +473,8 @@ Packing pack(const int* tour, int tourLen) {
         // and sort only those (O(m + L log L)). Items outside the top-L are
         // never offered to the greedy loop, so this is NOT equivalent to the
         // full greedy. When L >= m the baseline full sort runs unchanged.
+        PROF_STOP(tPkScore, P_PK_SCORE);
+        PROF_START(tPkSort);
         const int L = topLCount(valid_items_count);
         if (L < valid_items_count) {
             nth_element(item_scores, item_scores + L,
@@ -478,6 +486,9 @@ Packing pack(const int* tour, int tourLen) {
         } else {
             sort(item_scores, item_scores + valid_items_count);
         }
+        PROF_STOP(tPkSort, P_PK_SORT);
+        PROF_START(tPkGreedy);
+        PROF_ADD(C_PACK_ITEMS_TRIED, valid_items_count);
 
         int64_t total_weight = 0, total_profit = 0;
         int num_picked = 0;
@@ -614,6 +625,10 @@ Packing pack(const int* tour, int tourLen) {
                 ++cntSkippedNew;
             }
 
+#ifdef ESACO_PROF
+            uint64_t tPkShift = __rdtsc();
+            if (is_new_station) { PROF_ADD(C_PACK_NEWSTATION, 1); PROF_ADD(C_PACK_SHIFT_STEPS, num_active); }
+#endif
             if (is_new_station) {
                 while (insert_pos < num_active - 1 && active_indices[insert_pos] < p) {
                     insert_pos++;
@@ -651,6 +666,7 @@ Packing pack(const int* tour, int tourLen) {
             } else {
                 insert_pos = station_active_pos[node];
             }
+            PROF_STOP(tPkShift, P_PK_SHIFT);
 
             weight_accumulated[node] += w;
 
@@ -683,6 +699,8 @@ Packing pack(const int* tour, int tourLen) {
                 start_s = insert_pos + 1;
             }
 
+            PROF_START(tPkSweep);
+            PROF_ADD(C_PACK_SWEEP_STEPS, num_active - start_s);
             for (int s = start_s; s < num_active; ++s) {
                 int curr = tour[active_indices[s]];
                 double speed = maxSpeed - nu * weight_so_far;
@@ -696,8 +714,10 @@ Packing pack(const int* tour, int tourLen) {
                 temp_prefix_weight[s] = weight_so_far;
                 prev = curr;
             }
+            PROF_STOP(tPkSweep, P_PK_SWEEP);
 
             if (!violate) {
+                PROF_ADD(C_PACK_ACCEPT, 1);
                 total_profit += items[j].profit;
                 total_weight += w;
                 tmp_packing[j] = true;
@@ -762,6 +782,8 @@ Packing pack(const int* tour, int tourLen) {
                 assert(totalActiveDistance == dbgTotalBefore);
 #endif
                 if (is_new_station) {
+                    PROF_START(tPkUnshift);
+                    PROF_ADD(C_PACK_SHIFT_STEPS, num_active);
                     for (int s = insert_pos; s < num_active - 1; ++s) {
                         active_indices[s] = active_indices[s + 1];
                         station_active_pos[tour[active_indices[s]]] = s;
@@ -781,6 +803,7 @@ Packing pack(const int* tour, int tourLen) {
 #ifdef PACK_DEBUG
                     if (useFenwick) fenwickCheckAll(num_active, active_indices);
 #endif
+                    PROF_STOP(tPkUnshift, P_PK_SHIFT);
                 }
             }
         }
@@ -799,7 +822,8 @@ Packing pack(const int* tour, int tourLen) {
         }
         assert(!prefixDirty);
 #endif
-
+        PROF_STOP(tPkGreedy, P_PK_GREEDY);
+        PROF_START(tPkBest);
 
         if (total_profit > best_profit) {
             best_profit = total_profit;
@@ -824,8 +848,10 @@ Packing pack(const int* tour, int tourLen) {
                 station_active_pos[u] = -1;
             }
         }
+        PROF_STOP(tPkBest, P_PK_BEST);
     }
 
+    PROF_START(tPkFinal);
     // Reset in_tour
     for (int i = 0; i < tourLen; ++i) in_tour[tour[i]] = false;
 
@@ -840,6 +866,7 @@ Packing pack(const int* tour, int tourLen) {
         for (int j = 0; j < nItems; ++j) if (best.picked[j]) tw += items[j].weight;
         best.totalWeight = tw;
     }
+    PROF_STOP(tPkFinal, P_PK_FINAL);
     PACK_END(best.totalProfit, best.totalWeight, 0);
     PACK_TOTAL_STOP(tPackStart, tPackCycles);
     return best;

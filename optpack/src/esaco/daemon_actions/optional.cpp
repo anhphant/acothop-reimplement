@@ -70,7 +70,9 @@ public:
             Ant& ant = Colony.ants[a];
             if (ant.state.sequenceSize == 0) { pre_ls_cost[a] = -INF; pre_seq_size[a] = 0; continue; }
             auto t1 = chrono::high_resolution_clock::now();
+            PROF_START(tPk1);
             pre_ls_cost[a] = ant.state.solution_cost();
+            PROF_STOP(tPk1, P_STAT_PACK_PRE);
             auto t2 = chrono::high_resolution_clock::now();
             pack_time += chrono::duration_cast<chrono::microseconds>(t2 - t1).count();
             fprintf(stderr, "[dbg] upd_stat it=%d pack ant %d sz=%d done\n", iteration, a, ant.state.sequenceSize);
@@ -93,11 +95,15 @@ public:
             if (params.local_search_flag > 0) {
                 auto t3 = chrono::high_resolution_clock::now();
                 fprintf(stderr, "[dbg] upd_stat it=%d ls_run ant %d sz=%d\n", iteration, a, ant.state.sequenceSize);
+                PROF_START(tLs);
                 ls_run(ant.state, params.local_search_flag);
+                PROF_STOP(tLs, P_STAT_LS);
                 auto t4 = chrono::high_resolution_clock::now();
                 fprintf(stderr, "[dbg] upd_stat it=%d ls_run ant %d done\n", iteration, a);
                 ls_time += chrono::duration_cast<chrono::microseconds>(t4 - t3).count();
+                PROF_START(tPk2);
                 double post_ls_cost = ant.state.solution_cost();
+                PROF_STOP(tPk2, P_STAT_PACK_POST);
                 auto t5 = chrono::high_resolution_clock::now();
                 pack_time += chrono::duration_cast<chrono::microseconds>(t5 - t4).count();
                 if (post_ls_cost < pre_ls_cost[a]) {
@@ -121,6 +127,7 @@ public:
                 iteration, pack_time / 1000.0, ls_time / 1000.0);
 
         if (iter_best_ant == nullptr) return;
+        PROF_START(tBest);
 
         // best-so-far
         bool is_new_best = (!has_best_solution || iter_best_cost > best_cost);
@@ -157,6 +164,7 @@ public:
         // Update MMAS trail limits from best-so-far fitness (realbench update_statistics).
         if (has_best_solution)
             Pheromone.update_trail_limits(fitness(best_cost));
+        PROF_STOP(tBest, P_STAT_BEST);
     }
 
     /*------------------------------------------------------------*/
@@ -259,6 +267,8 @@ public:
         tour[s.sequenceSize] = dummy;
         tour[s.sequenceSize + 1] = tour[0];
 
+        PROF_ADD(C_LS_CALLS, 1);
+        PROF_ADD(C_LS_N, t_size);
         switch (ls_flag) {
             case 1: two_opt_first(tour, t_size); break;
             case 2: two_h_opt_first(tour, t_size); break;

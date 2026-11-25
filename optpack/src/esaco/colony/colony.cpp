@@ -62,8 +62,9 @@ public:
 
     void ants_generation_and_activity() {
 
-        initialize_ants();
+        { PROF_START(t); initialize_ants(); PROF_STOP(t, P_CONS_INITANTS); }
         long int dbg_steps = 0;
+        PROF_START(tSteps);
 
         // realbench constructs full tours for every ant with no time check here;
         // the 900s limit is a SOFT deadline applied only between generations.
@@ -72,9 +73,11 @@ public:
                 fprintf(stderr, "[dbg] gen steps=%ld elapsed=%.3f seq0=%d\n",
                         dbg_steps, elapsed_time(), ants[0].state.sequenceSize);
         }
+        PROF_STOP(tSteps, P_CONS_STEPS);
+        PROF_ADD(C_STEPS, dbg_steps);
         fprintf(stderr, "[dbg] gen done steps=%ld elapsed=%.3f\n", dbg_steps, elapsed_time());
 
-        online_delayed_update();
+        { PROF_START(t); online_delayed_update(); PROF_STOP(t, P_CONS_DELAYED); }
         fprintf(stderr, "[dbg] online_delayed done\n");
     }
 

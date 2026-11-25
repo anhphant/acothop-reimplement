@@ -56,6 +56,7 @@ double init_from_nn_tour() {
     int tour[MAX_CITIES];
     bool visited[MAX_CITIES];
     memset(visited, 0, nCities);
+    PROF_START(tGreedy);
     int cur = 0;
     visited[cur] = true;
     int len = 0;
@@ -73,6 +74,7 @@ double init_from_nn_tour() {
         cur = next;
     }
     tour[len++] = nCities - 1;
+    PROF_STOP(tGreedy, P_INIT_NNT_GREEDY);
     // Open tour (0..nCities-1); ls_run()/pack() add the dummy+wrap like the main loop.
 
     // apply LS (aco++ nn_tour applies two_opt/two_h_opt/three_opt per ls_flag)
@@ -80,10 +82,14 @@ double init_from_nn_tour() {
     for (int i = 0; i < len; ++i) s.sequence[i] = tour[i];
     s.sequenceSize = len;
     if (params.local_search_flag > 0) {
+        PROF_START(tLs);
         Optional.ls_run(s, params.local_search_flag);
+        PROF_STOP(tLs, P_INIT_NNT_LS);
     }
 
+    PROF_START(tPk);
     Packing p = pack(s.sequence, s.sequenceSize);
+    PROF_STOP(tPk, P_INIT_NNT_PACK);
     s.packing = p;
 
     // seed the best-so-far with the NN tour (like aco++ nn_tour)
@@ -144,6 +150,7 @@ void ACOinit() {
         self(self, v, v2, last+1, right);
     };
 
+    PROF_START(tKnn);
     static long int distance_vector[MAX_CITIES];
     static long int help_vector[MAX_CITIES];
     for (int i = 0; i < n; ++i) {
@@ -157,9 +164,11 @@ void ACOinit() {
         for (int j = 0; j < NN_ANTS; ++j) knn[i][j] = help_vector[j];
     }
 
+    PROF_STOP(tKnn, P_INIT_KNN);
+
     // 2. Initialize pheromone matrix + best-so-far from the NN tour (like aco++)
     double trail_0 = 1.0 / (params.rho * init_from_nn_tour());
-    Pheromone.init(n, trail_0);
+    { PROF_START(t); Pheromone.init(n, trail_0); PROF_STOP(t, P_INIT_PHER); }
 
     // 3. Create colony
     Colony.antsCount = params.number_of_ants;

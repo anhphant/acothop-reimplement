@@ -1,5 +1,6 @@
 #include <bits/stdc++.h>
 #include "helper/helper.cpp"
+#include "helper/prof.cpp"
 #include "problem/thopproblem.cpp"
 #include "packing/packing.cpp"
 #include "aco.cpp"
@@ -184,55 +185,70 @@ int main(int argc, char* argv[]) {
         }
     }
 
+    PROF_START(tRead);
     if (!readData(p.inputfile)) {
         log_debug("Cannot read: ", p.inputfile);
         return 1;
     }
 
+    PROF_STOP(tRead, P_INIT_READ);
     log_debug("main: input loaded (", nCities, " cities, ", nItems, " items)");
 
-    packInit();
+    { PROF_START(t); packInit(); PROF_STOP(t, P_INIT_PACKINIT); }
     log_debug("main: PackingPlan initialized");
     ACOinit();
     log_debug("main: AntColonyOptimization initialized");
 
     // Precompute top-8 p/w ratio aggregation per city (used by heuristic).
-    compute_city_topk(8);
+    { PROF_START(t); compute_city_topk(8); PROF_STOP(t, P_INIT_TOPK); }
     log_debug("main: top-K city aggregation computed (K=8)");
 
     // Precompute static heuristic (distance + item) factors — done once, reused each iteration.
-    Pheromone.compute_heuristic();
+    { PROF_START(t); Pheromone.compute_heuristic(); PROF_STOP(t, P_INIT_HEUR); }
     log_debug("main: heuristic precomputed");
 
     start_time = chrono::steady_clock::now();
 
     // Initial total information (matches realbench init_try: compute_total_information).
-    Pheromone.compute_total_information();
+    { PROF_START(t); Pheromone.compute_total_information(); PROF_STOP(t, P_INIT_TOTAL0); }
 
     cout << "begin try 0 \n";
     cout.flush();
 
     int iteration = 1;   // matches realbench init_try (iteration starts at 1)
+    PROF_START(tLoop);
     while(!termination_criterion() &&
           (params.max_generations == 0 || iteration <= params.max_generations)) {
         log_debug("aco: generation ", iteration, " start");
         auto ct1 = chrono::high_resolution_clock::now();
+        PROF_START(tCons);
         Colony.ants_generation_and_activity();
+        PROF_STOP(tCons, P_CONS);
         auto ct2 = chrono::high_resolution_clock::now();
         fprintf(stderr, "[prof] it=%d construction=%.1fms\n", iteration,
                 chrono::duration_cast<chrono::microseconds>(ct2 - ct1).count() / 1000.0);
-        Optional.update_statistics(iteration);
-        Pheromone.pheromone_evaporation();
-        Optional.daemon_actions(iteration);
-        Optional.search_control_and_statistics(iteration);
+        { PROF_START(t); Optional.update_statistics(iteration); PROF_STOP(t, P_STAT); }
+        { PROF_START(t); Pheromone.pheromone_evaporation(); PROF_STOP(t, P_EVAP); }
+        { PROF_START(t); Optional.daemon_actions(iteration); PROF_STOP(t, P_DAEMON); }
+        { PROF_START(t); Optional.search_control_and_statistics(iteration); PROF_STOP(t, P_SEARCHCTL); }
         // Compute total for the next generation (matches realbench pheromone_trail_update).
-        if (params.local_search_flag > 0)
-            Pheromone.compute_nn_list_total_information();
-        else
-            Pheromone.compute_total_information();
+        {
+            PROF_START(t);
+            if (params.local_search_flag > 0)
+                Pheromone.compute_nn_list_total_information();
+            else
+                Pheromone.compute_total_information();
+            PROF_STOP(t, P_TOTALINFO);
+        }
+        PROF_ADD(C_GENS, 1);
         iteration++;
     }
+    PROF_STOP(tLoop, P_LOOP);
     log_debug("aco: stopping after ", iteration, " generations");
+#ifdef ESACO_PROF
+    prof_report(stderr);
+    if (log_report_file) prof_report(log_report_file);
+#endif
 
     cout << "end try 0 \n\n";
     printf("try          0,        best %10ld,        found at iteration %10d,        found at time %10.2f\n\n",

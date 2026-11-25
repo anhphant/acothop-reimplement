@@ -49,6 +49,7 @@ struct Ant {
     // unvisited city with maximal total[pheromone*heuristic].
     void choose_best_next() {
         if (params.esaco3) esaco3_tier3++;
+        PROF_START(tFs);
         const Component& current = componentList[state.sequence[state.sequenceSize - 1]];
         int next_city = nCities + 1;   // sentinel == instance.n
         double value_best = -1.0;      // total matrix values are always >= 0
@@ -58,6 +59,9 @@ struct Ant {
             if (help > value_best) { value_best = help; next_city = city; }
         }
         visit_component(componentList[next_city]);
+        PROF_STOP(tFs, P_CONS_FULLSCAN);
+        PROF_ADD(C_FULLSCAN, 1);
+        PROF_ADD(C_FULLSCAN_CITIES, nCities);
     }
 
     /*------------------------------------------------------------*/
@@ -133,6 +137,7 @@ struct Ant {
             /* all cities in candidate set are tabu */
             if (params.esaco3) {
                 // ESACO S3 tier-2: roulette over previously-selected arcs
+                PROF_START(tT2);
                 static int city2[MAX_KS];
                 double sum2 = 0.0;
                 int cnt = 0;
@@ -152,8 +157,11 @@ struct Ant {
                     while (idx < cnt - 1 && ps <= rnd2) { idx++; ps += prob_ptr[idx]; }
                     esaco3_tier2++;
                     visit_component(componentList[city2[idx]]);
+                    PROF_STOP(tT2, P_CONS_TIER2);
+                    PROF_ADD(C_TIER2, 1);
                     return;
                 }
+                PROF_STOP(tT2, P_CONS_TIER2);
             }
             choose_best_next();
             return;
