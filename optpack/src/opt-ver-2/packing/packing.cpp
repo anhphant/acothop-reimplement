@@ -1,0 +1,790 @@
+/*
+ * File goc: experiments-esaco-opt/src/esaco/packing/packing.cpp
+ * Thay doi (large-scale speedup):
+ *   - seg_d[]: cache khoang cach giua cac tram lien tiep (khong goi distance() trong suffix sweep)
+ *   - fen[] / fwt[]: 2 Fenwick tree theo vi tri tour -> D_after va W_truoc_p trong O(log L)
+ *   - Cap can UB/LB cho Delta t: nhan nhanh / loai nhanh, chi quet chinh xac khi roi vao vung giua
+ *   - Quyet dinh chon item giong het ban goc (da kiem tra quy dao tren pla7397)
+ * Ghep tu baseline esaco-opt (2026-11-27):
+ *   - score log-space (--logscore 1, mac dinh): bo 3 pow / item / attempt
+ *   - luu best dang sparse (chi so item da nhat) thay vi memcpy nItems
+ */
+#include <bits/stdc++.h>
+using namespace std;
+
+// reference to https://cs.adelaide.edu.au/~optlog/research/ttp/2015gecco-ttp.pdf
+
+struct Packing {
+    bool picked[MAX_ITEMS];
+    long totalWeight = 0, totalProfit = 0;
+};
+
+struct PackParameter {
+    int ptries = 20;
+    int logscore = 1;  // 0 = pow score, 1 = log-space score (same order, no pow per item)
+} packParams;
+
+static bool useLogScore = false;
+static double logProfit[MAX_ITEMS], logWeight[MAX_ITEMS];
+static double log_d_end[MAX_CITIES];
+static int best_picked_idx[MAX_ITEMS];
+
+// itemsAtCity via CSR (sorted-by-city flat layout)
+int itemsByCity[MAX_ITEMS];          // item indices, grouped by city
+int cityItemStart[MAX_CITIES + 1];   // start offset per city (exclusive end at +1)
+int cityIdToNodeIdx[MAX_CITIES];     // 1-based city ID -> 0-based node index
+
+double nu;
+
+void packInit() {
+    log_debug("packing: initializing packing structures");
+    log_debug("packing: nCities=", nCities, ", nItems=", nItems,
+         ", capacity=", capacity, ", minSpeed=", minSpeed,
+         ", maxSpeed=", maxSpeed);
+
+    // build city-ID map
+    for (long i = 0; i < nCities; ++i) {
+        cityIdToNodeIdx[nodes[i].id] = (int)i;
+    }
+
+    // build itemsAtCity (CSR): count per city, prefix-sum, fill
+    static int count[MAX_CITIES];
+    for (long i = 0; i < nCities; ++i) count[i] = 0;
+    for (long k = 0; k < nItems; ++k) {
+        int nodeIdx = cityIdToNodeIdx[items[k].city];
+        if (nodeIdx != -1) count[nodeIdx]++;
+    }
+    cityItemStart[0] = 0;
+    for (long i = 0; i < nCities; ++i)
+        cityItemStart[i + 1] = cityItemStart[i] + count[i];
+
+    for (long i = 0; i < nCities; ++i) count[i] = cityItemStart[i];
+    for (long k = 0; k < nItems; ++k) {
+        int nodeIdx = cityIdToNodeIdx[items[k].city];
+        if (nodeIdx != -1) itemsByCity[count[nodeIdx]++] = (int)k;
+    }
+
+    // --- speed / capacity constants for evaluate() ---
+    nu = (maxSpeed - minSpeed) / capacity;   // ν = speed decay per unit weight
+
+    // Log-score is only order-equivalent when profit > 0 and weight > 0.
+    useLogScore = (packParams.logscore != 0);
+    for (long k = 0; useLogScore && k < nItems; ++k)
+        if (items[k].profit <= 0 || items[k].weight <= 0) useLogScore = false;
+    if (useLogScore)
+        for (long k = 0; k < nItems; ++k) {
+            logProfit[k] = log((double)items[k].profit);
+            logWeight[k] = log((double)items[k].weight);
+        }
+    log_debug("packing: initialized city map and item buckets, logscore=", (int)useLogScore);
+}
+
+// opt-ver-2 §3: item order.
+//   default      : stable LSD radix sort on the score (§3.2). item_scores is built in
+//                  increasing idx, so a stable sort == total order (score, idx).
+//   -DSTD_SORT_IDX: std::sort with idx as tie-break (§3.1) -> same order as the default.
+//   -DOLD_SORT   : original std::sort on score only (ties in libstdc++ order).
+struct ItemScore {
+    double score;
+    int idx;
+    bool operator<(const ItemScore& other) const {
+#ifdef OLD_SORT
+        return score < other.score;
+#else
+        return score < other.score || (score == other.score && idx < other.idx);
+#endif
+    }
+};
+
+#if !defined(OLD_SORT) && !defined(STD_SORT_IDX)
+// order-preserving double -> uint64 (no NaN in scores; -0.0 is folded to +0.0 so that
+// it ties with +0.0 exactly as operator< does)
+static inline uint64_t radix_key(double s) {
+    if (s == 0.0) s = 0.0;
+    uint64_t b; memcpy(&b, &s, sizeof b);
+    return (b >> 63) ? ~b : (b | 0x8000000000000000ULL);
+}
+static inline double radix_unkey(uint64_t k) {
+    uint64_t b = (k >> 63) ? (k & 0x7FFFFFFFFFFFFFFFULL) : ~k;
+    double s; memcpy(&s, &b, sizeof s);
+    return s;
+}
+static uint64_t rk_a[MAX_ITEMS], rk_b[MAX_ITEMS];
+static int ri_a[MAX_ITEMS], ri_b[MAX_ITEMS];
+// stable LSD radix, 11-bit digits (6 passes cover 64 bits); a pass whose digit is the
+// same for every key is skipped, so in practice only the varying low/mid digits run.
+static void radix_sort_scores(ItemScore* a, int n) {
+    constexpr int B = 11, R = 1 << B, P = 6;
+    static int cnt[P][R];
+    memset(cnt, 0, sizeof cnt);
+    for (int i = 0; i < n; ++i) {
+        uint64_t k = radix_key(a[i].score);
+        rk_a[i] = k; ri_a[i] = a[i].idx;
+        for (int d = 0; d < P; ++d) cnt[d][(k >> (d * B)) & (R - 1)]++;
+    }
+    uint64_t *src = rk_a, *dst = rk_b;
+    int *si = ri_a, *di = ri_b;
+    for (int d = 0; d < P; ++d) {
+        int* c = cnt[d];
+        bool trivial = false;
+        for (int r = 0; r < R; ++r) if (c[r]) { trivial = (c[r] == n); break; }
+        if (trivial) continue;
+        int sum = 0;
+        for (int r = 0; r < R; ++r) { int t = c[r]; c[r] = sum; sum += t; }
+        const int sh = d * B;
+        for (int i = 0; i < n; ++i) {
+            int pos = c[(src[i] >> sh) & (R - 1)]++;
+            dst[pos] = src[i]; di[pos] = si[i];
+        }
+        swap(src, dst); swap(si, di);
+    }
+    for (int i = 0; i < n; ++i) { a[i].score = radix_unkey(src[i]); a[i].idx = si[i]; }
+}
+#endif
+
+// Static working buffers for O(N) pack
+static bool in_tour[MAX_CITIES];
+static int tour_pos[MAX_CITIES];
+static double distance_accumulated[MAX_CITIES];
+static double pow_d_end[MAX_CITIES];
+static int dist_to_dest[MAX_CITIES];
+static int tour_items[MAX_ITEMS];
+static ItemScore item_scores[MAX_ITEMS];
+static long weight_accumulated[MAX_CITIES];
+static bool tmp_packing[MAX_ITEMS];
+static int picked_items[MAX_ITEMS];
+static int active_indices[MAX_CITIES];
+static int station_active_pos[MAX_CITIES];
+static int seg_d[MAX_CITIES + 1];
+static long long fen[MAX_CITIES + 2];
+static long long fwt[MAX_CITIES + 2];   // Fenwick of station weights by tour position   // seg_d[s] = distance(station s-1 (or start 0), station s)
+static double prefix_time[MAX_CITIES];
+static long prefix_weight[MAX_CITIES];
+static double temp_prefix_time[MAX_CITIES];
+// position-indexed station state (opt-time.md 2.2)
+static int st_prev[MAX_CITIES], st_next[MAX_CITIES], segd_at[MAX_CITIES];
+static int fcnt[MAX_CITIES + 2];
+// opt-ver-2 §2.2: per-station speed / d/s^2 at the last exact state, Fenwick of d/s^2 by position
+static double spd_at[MAX_CITIES], aval_at[MAX_CITIES], fA[MAX_CITIES + 2];
+static double ptime_at[MAX_CITIES], temp_ptime_at[MAX_CITIES];
+static long pweight_at[MAX_CITIES], temp_pweight_at[MAX_CITIES];
+static long temp_prefix_weight[MAX_CITIES];
+
+// O(N) Knapsack packing evaluation with bit-for-bit equivalence to original.
+long long g_pack_calls = 0;
+bool g_pack_approx = false;   // probe only: reject every item that needs the exact sweep
+#ifdef PACK_PROF
+struct PackProf {
+    double t_prep = 0, t_score = 0, t_sort = 0, t_greedy = 0;
+    long long items = 0, cap_skip = 0, lb_skip = 0, tried = 0, newst = 0, shift = 0,
+              unshift = 0, fast = 0, recomp = 0, recomp_len = 0, exact = 0, exact_len = 0,
+              accepted = 0, rejected = 0, ties = 0, stations = 0,
+              exact_acc = 0, exact_rej = 0, exact_acc_len = 0, exact_rej_len = 0,
+              early_rej = 0, lb2_skip = 0, rebuilds = 0;
+} pp;
+#define PP(x) (x)
+static inline double pp_now() { return chrono::duration<double>(chrono::steady_clock::now().time_since_epoch()).count(); }
+#else
+#define PP(x) ((void)0)
+#endif
+Packing pack(const int* tour, int tourLen) {
+    ++g_pack_calls;
+#ifdef PACK_PROF
+    double pt0 = pp_now();
+#endif
+    Packing best;
+    memset(best.picked, 0, nItems);
+
+    int dest_node = tour[tourLen - 1];
+    for (int i = 0; i < tourLen; ++i) {
+        int u = tour[i];
+        in_tour[u] = true;
+        tour_pos[u] = i;
+        dist_to_dest[u] = distance(u, dest_node);
+    }
+
+    double total_distance = 0.0;
+    for (int i = 0; i < tourLen - 1; ++i) {
+        distance_accumulated[tour[i]] = total_distance;
+        total_distance += distance(tour[i], tour[i + 1]);
+    }
+    distance_accumulated[tour[tourLen - 1]] = total_distance;
+    const double end_dist = total_distance;
+
+    // Tour-Items Pre-filtering: filter once per pack() in increasing j order
+    int tour_items_count = 0;
+    for (int j = 0; j < nItems; ++j) {
+        int node = cityIdToNodeIdx[items[j].city];
+        if (in_tour[node]) {
+            tour_items[tour_items_count++] = j;
+        }
+    }
+
+    // log(d_end) is constant for the whole pack() call (tour fixed here).
+    if (useLogScore)
+        for (int i = 0; i < tourLen; ++i) {
+            int u = tour[i];
+            log_d_end[u] = log(max(end_dist - distance_accumulated[u], 1e-12));
+        }
+
+#ifdef PACK_PROF
+    pp.t_prep += pp_now() - pt0;
+#endif
+    long best_profit = 0;
+    int best_picked_cnt = 0;
+    long best_total_weight = 0;
+    const double EPSILON = 1e-9;
+    const double inv_vmax = 1.0 / maxSpeed;
+    const double inv_vmax_sq = nu / (maxSpeed * maxSpeed);
+
+    for (int attempt = 0; attempt < packParams.ptries; attempt++) {
+        // random θ δ γ (identical RNG sequence)
+        double theta = ran01(&seed);
+        double delta = ran01(&seed);
+        double gamma = ran01(&seed);
+#ifdef PACK_PROF
+        double pt1 = pp_now();
+#endif
+        double sum = theta + delta + gamma;
+        theta /= sum; delta /= sum; gamma /= sum;
+
+        int valid_items_count = tour_items_count;
+        if (useLogScore) {
+            // key = δ·log w + γ·log D − θ·log p; ascending key == ascending
+            // -p^θ/(w^δ·D^γ) (the pow score below), without 3 pow per item.
+            for (int it = 0; it < tour_items_count; ++it) {
+                int j = tour_items[it];
+                int node = cityIdToNodeIdx[items[j].city];
+                double s = delta * logWeight[j] + gamma * log_d_end[node] - theta * logProfit[j];
+                item_scores[it] = {s, j};
+            }
+        } else {
+            // Precompute pow(d_end, gamma) once per tour city
+            for (int i = 0; i < tourLen; ++i) {
+                int u = tour[i];
+                double d_end = max(end_dist - distance_accumulated[u], 1e-12);
+                pow_d_end[u] = pow(d_end, gamma);
+            }
+            for (int it = 0; it < tour_items_count; ++it) {
+                int j = tour_items[it];
+                int node = cityIdToNodeIdx[items[j].city];
+                double s = -pow((double)items[j].profit, theta) /
+                           (pow((double)items[j].weight, delta) * pow_d_end[node]);
+                item_scores[it] = {s, j};
+            }
+        }
+#ifdef PACK_PROF
+        double pt2 = pp_now();
+#endif
+#if defined(OLD_SORT) || defined(STD_SORT_IDX)
+        sort(item_scores, item_scores + valid_items_count);
+#else
+        radix_sort_scores(item_scores, valid_items_count);
+#endif
+#ifdef PACK_PROF
+        double pt3 = pp_now();
+        pp.t_score += pt2 - pt1; pp.t_sort += pt3 - pt2;
+        pp.items += valid_items_count;
+        for (int q = 1; q < valid_items_count; ++q) if (item_scores[q].score == item_scores[q-1].score) pp.ties++;
+#endif
+
+        long total_weight = 0, total_profit = 0;
+        int num_picked = 0;
+
+#ifndef PACK_RANK
+        // ---- Active stations indexed by TOUR POSITION (opt-time.md §2.2) ----
+        // Instead of the compact rank arrays (active_indices / seg_d / prefix_*),
+        // which needed an O(k) shift on every new-station insert/removal, every
+        // per-station value lives at the station's tour position q:
+        //   st_prev/st_next : doubly linked list of active stations in tour order
+        //   segd_at[q]      : distance from the previous station (or city 0) to q
+        //   ptime_at[q], pweight_at[q] : prefix time / weight after leaving q
+        //   fcnt            : Fenwick count of stations by position -> prev/next in O(log L)
+        // Every float operation is the same, in the same order, as the rank version.
+        const int L = tourLen;
+        int st_head = L - 1;
+        st_prev[L - 1] = -1; st_next[L - 1] = -1;
+        segd_at[L - 1] = distance(0, dest_node);
+        ptime_at[L - 1] = distance(0, dest_node) * inv_vmax;
+        pweight_at[L - 1] = 0;
+        double current_total_time = ptime_at[L - 1];
+
+        auto fen_add = [&](int pos, long long v) { for (int i = pos + 1; i <= L; i += i & -i) fen[i] += v; };
+        auto fen_pre = [&](int pos) { long long r = 0; for (int i = pos + 1; i > 0; i -= i & -i) r += fen[i]; return r; };
+        auto fw_add = [&](int pos, long long v) { for (int i = pos + 1; i <= L; i += i & -i) fwt[i] += v; };
+        auto fw_pre = [&](int pos) { long long r = 0; for (int i = pos + 1; i > 0; i -= i & -i) r += fwt[i]; return r; };
+        auto fc_add = [&](int pos, int v) { for (int i = pos + 1; i <= L; i += i & -i) fcnt[i] += v; };
+        auto fc_pre = [&](int pos) { int r = 0; for (int i = pos + 1; i > 0; i -= i & -i) r += fcnt[i]; return r; };
+        int fc_log = 1; while ((fc_log << 1) <= L) fc_log <<= 1;
+        auto fc_kth = [&](int k) {   // tour position of the k-th station (1-based k)
+            int idx = 0;
+            for (int b = fc_log; b > 0; b >>= 1)
+                if (idx + b <= L && fcnt[idx + b] < k) { idx += b; k -= fcnt[idx]; }
+            return idx;                // Fenwick index idx+1 == position idx
+        };
+        fen_add(L - 1, segd_at[L - 1]);
+        fc_add(L - 1, 1);
+        long long fen_total = segd_at[L - 1];
+        int dirty = INT_MAX;                 // ptime/pweight valid only for stations at positions < dirty
+        double t_ub = current_total_time;    // upper bound on the true total time
+        double t_lb = current_total_time;    // lower bound on the true total time
+        const double SAFE = maxTime * (1.0 - 1e-9);
+#ifndef NO_SDS
+        // ---- opt-ver-2 §2.2: tighter bounds from A = sum d_q / s_q^2 ----
+        // spd_at[q]: speed on the segment into station q at the last exact state
+        // (the "A build"); aval_at[q] = segd_at[q] / spd_at[q]^2; fA = Fenwick of aval
+        // by tour position; dW = weight accepted since the build, so every true speed
+        // s'_q lies in [spd_at[q] - nu*dW, spd_at[q]]. Adding w at p changes the total by
+        //   dt = sum_{q after p} d_q*nu*w / (s'_q (s'_q - nu*w))
+        // => nu*w*A(after p) <= dt <= nu*w*A(after p) * s_end^2/((s_end-nu dW)(s_end-nu(dW+w)))
+        // (s_end = slowest speed at the build). A bound is only used when it decides
+        // accept/reject with a margin, so every decision equals the exact sweep's.
+        const double REJ = maxTime * (1.0 + 1e-9) + EPSILON;   // reject margin for the new bounds
+        auto fA_add = [&](int pos, double v) { for (int i = pos + 1; i <= L; i += i & -i) fA[i] += v; };
+        auto fA_pre = [&](int pos) { double r = 0; for (int i = pos + 1; i > 0; i -= i & -i) r += fA[i]; return r; };
+        double A_total = 0, s_end = maxSpeed;
+        long dW = 0;
+        auto rebuildA = [&]() {             // O(L); only called when the state is exact
+            PP(pp.rebuilds++);
+            for (int i = 1; i <= L; ++i) fA[i] = 0.0;
+            long wsf = 0; A_total = 0;
+            for (int q = st_head; q >= 0; q = st_next[q]) {
+                double sp = maxSpeed - nu * wsf;
+                spd_at[q] = sp; aval_at[q] = segd_at[q] / (sp * sp);
+                fA[q + 1] = aval_at[q]; A_total += aval_at[q];
+                wsf += weight_accumulated[tour[q]];
+            }
+            for (int i = 1; i <= L; ++i) { int jj = i + (i & -i); if (jj <= L) fA[jj] += fA[i]; }
+            s_end = maxSpeed - nu * wsf; dW = 0;
+        };
+        rebuildA();
+#endif
+
+        auto recompute = [&]() {
+            int d = dirty, pv = st_prev[d];
+            double t = (pv < 0) ? 0.0 : ptime_at[pv];
+            long wsf = (pv < 0) ? 0 : pweight_at[pv];
+            for (int q = d; q >= 0; q = st_next[q]) {
+                PP(pp.recomp_len++);
+                double speed = maxSpeed - nu * wsf;
+                t += segd_at[q] / speed;
+                wsf += weight_accumulated[tour[q]];
+                ptime_at[q] = t;
+                pweight_at[q] = wsf;
+            }
+            current_total_time = t;
+            t_ub = t; t_lb = t;
+            dirty = INT_MAX;
+        };
+
+        for (int k = 0; k < valid_items_count; ++k) {
+            int j = item_scores[k].idx;
+            long w = items[j].weight;
+            if (total_weight + w > capacity) { PP(pp.cap_skip++); continue; }
+            PP(pp.tried++);
+
+            int node = cityIdToNodeIdx[items[j].city];
+            int p = tour_pos[node];
+            bool is_new_station = (weight_accumulated[node] == 0 && node != dest_node);
+            int prev_pos = -1, next_pos = -1, d_in = 0, d_out = 0, old_seg = 0, geom_detour = 0;
+            long long d_after;
+            if (is_new_station) {
+                int c = fc_pre(p - 1);                 // stations before p
+                prev_pos = (c == 0) ? -1 : fc_kth(c);
+                next_pos = fc_kth(c + 1);              // exists: the destination sits at L-1 > p
+                int prev_st = (prev_pos < 0) ? 0 : tour[prev_pos];
+                int next_st = tour[next_pos];
+                d_in = distance(prev_st, node); d_out = distance(node, next_st);
+                old_seg = segd_at[next_pos];
+                geom_detour = d_in + d_out - old_seg;
+                d_after = fen_total - fen_pre(p) - old_seg + d_out;
+            } else {
+                d_after = fen_total - fen_pre(p);
+            }
+            // tight lower bound: speed on/after the node is at most s1 (true weight before the change)
+            double s1 = maxSpeed - nu * (double)(is_new_station ? fw_pre(p - 1) : fw_pre(p));
+            double dlb = geom_detour / s1 + nu * (double)w * (double)d_after / (s1 * s1);
+            if (t_lb + dlb > maxTime + EPSILON) { PP(pp.lb_skip++); continue; }   // exact sweep would reject too
+            double smin = maxSpeed - nu * (double)(total_weight + w);
+            double dub = geom_detour / smin + nu * (double)w * (double)d_after / (smin * smin);
+#ifndef NO_SDS
+            const double dub_old = dub;
+            double dlb2 = 0, dub2 = 0;
+            auto sds = [&]() {
+                double Awt;
+                if (is_new_station) {
+                    double sn = spd_at[next_pos];
+                    Awt = A_total - fA_pre(next_pos - 1) - aval_at[next_pos] + d_out / (sn * sn);
+                } else {
+                    Awt = A_total - fA_pre(p);                 // segments into stations after p
+                }
+                double errA = 1e-12 * A_total;                 // Fenwick / cancellation slack
+                double lo = s_end - nu * (double)dW, lo2 = s_end - nu * (double)(dW + w);
+                double F = (s_end * s_end) / (lo * lo2);
+                double g_lo = 0, g_hi = 0;
+                if (is_new_station) {
+                    double sn = spd_at[next_pos], sl = sn - nu * (double)dW;
+                    if (geom_detour >= 0) { g_lo = geom_detour / sn; g_hi = geom_detour / sl; }
+                    else                  { g_lo = geom_detour / sl; g_hi = geom_detour / sn; }
+                }
+                double nw = nu * (double)w;
+                dlb2 = g_lo + nw * max(0.0, Awt - errA);
+                dub2 = (g_hi + nw * (Awt + errA) * F) * (1.0 + 1e-12) + 1e-12;
+            };
+            // only pay for the Fenwick query when the cheap bounds cannot decide
+            if (t_ub + dub_old > SAFE) {
+                sds();
+                if (t_lb + dlb2 > REJ) { PP(pp.lb2_skip++); continue; }
+                dub = min(dub_old, dub2); dlb = max(dlb, dlb2);
+            }
+#endif
+
+            bool fast = (t_ub + dub <= SAFE);
+            if (!fast) {
+                if (dirty != INT_MAX) {
+                    PP(pp.recomp++);
+                    recompute();
+#ifndef NO_SDS
+                    // A stays valid while stale (dW counts every weight since its build),
+                    // it is just looser: rebuild it only if the stale one cannot decide.
+                    sds();
+                    if (t_lb + dlb2 > REJ) { PP(pp.lb2_skip++); continue; }
+                    dub = min(dub_old, dub2); dlb = max(dlb, dlb2);
+                    if (t_ub + dub > SAFE && dW > 0) {
+                        rebuildA();
+                        sds();
+                        if (t_lb + dlb2 > REJ) { PP(pp.lb2_skip++); continue; }
+                        dub = min(dub_old, dub2); dlb = max(dlb, dlb2);
+                    }
+#endif
+                    fast = (t_ub + dub <= SAFE);
+                }
+            }
+            if (!fast) {
+                // exact path: original lower-bound prune, then suffix sweep
+                double slack = maxTime - current_total_time;
+                double min_dt = geom_detour * inv_vmax + (w * dist_to_dest[node]) * inv_vmax_sq;
+                if (min_dt > slack + EPSILON) continue;
+                if (g_pack_approx) continue;
+            }
+
+            if (is_new_station) {               // O(1) link instead of an O(k) shift
+                PP(pp.newst++);
+                st_prev[p] = prev_pos; st_next[p] = next_pos;
+                st_prev[next_pos] = p;
+                if (prev_pos < 0) st_head = p; else st_next[prev_pos] = p;
+                segd_at[p] = d_in;
+                segd_at[next_pos] = d_out;
+                fc_add(p, 1);
+            }
+            weight_accumulated[node] += w;
+
+            bool accept = true;
+            if (fast) {
+                PP(pp.fast++);
+                t_ub += dub; t_lb += dlb;
+                // ptime/pweight from this station on are now stale
+                if (p < dirty) dirty = p;
+            } else {
+                // exact suffix sweep (same arithmetic as the rank version)
+                double t_time; long weight_so_far; int start_q;
+                if (is_new_station) {
+                    if (prev_pos < 0) { t_time = 0.0; weight_so_far = 0; }
+                    else { t_time = ptime_at[prev_pos]; weight_so_far = pweight_at[prev_pos]; }
+                    start_q = p;
+                } else {
+                    t_time = ptime_at[p];
+                    weight_so_far = pweight_at[p] + w;
+                    start_q = st_next[p];
+                }
+                PP(pp.exact++);
+#ifdef PACK_PROF
+                long long len0 = pp.exact_len;
+#endif
+                for (int q = start_q; q >= 0; q = st_next[q]) {
+                    PP(pp.exact_len++);
+                    double speed = maxSpeed - nu * weight_so_far;
+                    t_time += segd_at[q] / speed;
+                    if (t_time - EPSILON > maxTime) { accept = false; break; }
+#ifndef NO_SDS
+                    // §2.3: the state is exact here, and the delay over the old schedule
+                    // only grows along the tour, so the final time is >= this.
+                    if (q != p && current_total_time + (t_time - ptime_at[q]) > REJ) {
+                        PP(pp.early_rej++); accept = false; break;
+                    }
+#endif
+                    weight_so_far += weight_accumulated[tour[q]];
+                    temp_ptime_at[q] = t_time;
+                    temp_pweight_at[q] = weight_so_far;
+                }
+#ifdef PACK_PROF
+                if (accept) { pp.exact_acc++; pp.exact_acc_len += pp.exact_len - len0; }
+                else        { pp.exact_rej++; pp.exact_rej_len += pp.exact_len - len0; }
+#endif
+                if (accept) {
+                    current_total_time = t_time; t_ub = t_time; t_lb = t_time;
+                    if (!is_new_station) pweight_at[p] += w;
+                    for (int q = start_q; q >= 0; q = st_next[q]) {
+                        ptime_at[q] = temp_ptime_at[q];
+                        pweight_at[q] = temp_pweight_at[q];
+                    }
+                }
+            }
+
+            if (accept) PP(pp.accepted++); else PP(pp.rejected++);
+            if (accept) {
+                total_profit += items[j].profit;
+                total_weight += w;
+                tmp_packing[j] = true;
+                picked_items[num_picked++] = j;
+                fw_add(p, w);
+#ifndef NO_SDS
+                if (is_new_station) {   // split segment into next_pos; both parts keep its build speed
+                    double sn = spd_at[next_pos], na = d_out / (sn * sn);
+                    spd_at[p] = sn; aval_at[p] = d_in / (sn * sn);
+                    fA_add(p, aval_at[p]);
+                    fA_add(next_pos, na - aval_at[next_pos]);
+                    A_total += aval_at[p] + na - aval_at[next_pos];
+                    aval_at[next_pos] = na;
+                }
+                dW += w;
+#endif
+                if (is_new_station) {
+                    fen_add(p, d_in);
+                    fen_add(next_pos, (long long)d_out - old_seg);
+                    fen_total += d_in + d_out - old_seg;
+                }
+            } else {
+                weight_accumulated[node] -= w;
+                if (is_new_station) {           // unlink p
+                    st_prev[next_pos] = prev_pos;
+                    if (prev_pos < 0) st_head = next_pos; else st_next[prev_pos] = next_pos;
+                    segd_at[next_pos] = old_seg;
+                    fc_add(p, -1);
+                }
+            }
+        }
+#ifdef PACK_PROF
+        pp.t_greedy += pp_now() - pt3;
+        for (int q = st_head; q >= 0; q = st_next[q]) pp.stations++;
+#endif
+        // clear Fenwicks (sparse)
+        for (int q = st_head; q >= 0; q = st_next[q]) {
+            fen_add(q, -(long long)segd_at[q]);
+            fw_add(q, -(long long)weight_accumulated[tour[q]]);
+            fc_add(q, -1);
+        }
+
+        if (total_profit > best_profit) {
+            best_profit = total_profit;
+            best_picked_cnt = num_picked;   // sparse snapshot instead of memcpy(nItems)
+            memcpy(best_picked_idx, picked_items, num_picked * sizeof(int));
+            best_total_weight = total_weight;
+        }
+
+        // Sparse reset
+        for (int p = 0; p < num_picked; ++p) {
+            tmp_packing[picked_items[p]] = false;
+        }
+        for (int q = st_head; q >= 0; q = st_next[q]) {
+            weight_accumulated[tour[q]] = 0;
+        }
+#else  // PACK_RANK: original compact-rank implementation (reference)
+        // Active stations tracking
+        int num_active = 1;
+        active_indices[0] = tourLen - 1;
+        station_active_pos[dest_node] = 0;
+        prefix_time[0] = distance(0, dest_node) * inv_vmax;
+        prefix_weight[0] = 0;
+        seg_d[0] = distance(0, dest_node);
+        double current_total_time = prefix_time[0];
+
+        // ---- Bound-accelerated greedy (decisions identical to the exact sweep) ----
+        // fen: Fenwick tree over TOUR positions holding seg_d of active stations,
+        // so D_after(p) = sum of segment lengths after tour position p in O(log L).
+        auto fen_add = [&](int pos, long long v) { for (int i = pos + 1; i <= tourLen; i += i & -i) fen[i] += v; };
+        auto fen_pre = [&](int pos) { long long r = 0; for (int i = pos + 1; i > 0; i -= i & -i) r += fen[i]; return r; };
+        auto fw_add = [&](int pos, long long v) { for (int i = pos + 1; i <= tourLen; i += i & -i) fwt[i] += v; };
+        auto fw_pre = [&](int pos) { long long r = 0; for (int i = pos + 1; i > 0; i -= i & -i) r += fwt[i]; return r; };
+        fen_add(tourLen - 1, seg_d[0]);
+        long long fen_total = seg_d[0];
+        int dirty = INT_MAX;                 // prefix_* valid only for s < dirty
+        double t_ub = current_total_time;    // upper bound on the true total time
+        double t_lb = current_total_time;    // lower bound on the true total time
+        const double SAFE = maxTime * (1.0 - 1e-9);
+
+        auto recompute = [&]() {
+            int d = dirty;
+            double t = (d == 0) ? 0.0 : prefix_time[d - 1];
+            long wsf = (d == 0) ? 0 : prefix_weight[d - 1];
+            for (int s2 = d; s2 < num_active; ++s2) {
+                int curr = tour[active_indices[s2]];
+                double speed = maxSpeed - nu * wsf;
+                t += seg_d[s2] / speed;
+                wsf += weight_accumulated[curr];
+                prefix_time[s2] = t;
+                prefix_weight[s2] = wsf;
+            }
+            current_total_time = t;
+            t_ub = t; t_lb = t;
+            dirty = INT_MAX;
+        };
+
+        for (int k = 0; k < valid_items_count; ++k) {
+            int j = item_scores[k].idx;
+            long w = items[j].weight;
+            if (total_weight + w > capacity) { PP(pp.cap_skip++); continue; }
+            PP(pp.tried++);
+
+            int node = cityIdToNodeIdx[items[j].city];
+            int p = tour_pos[node];
+            bool is_new_station = (weight_accumulated[node] == 0 && node != dest_node);
+            int insert_pos = 0, d_in = 0, d_out = 0, old_seg = 0, geom_detour = 0;
+            long long d_after;
+            if (is_new_station) {
+                insert_pos = (int)(lower_bound(active_indices, active_indices + num_active - 1, p) - active_indices);
+                int prev_st = (insert_pos == 0) ? 0 : tour[active_indices[insert_pos - 1]];
+                int next_st = tour[active_indices[insert_pos]];
+                d_in = distance(prev_st, node); d_out = distance(node, next_st);
+                old_seg = seg_d[insert_pos];
+                geom_detour = d_in + d_out - old_seg;
+                d_after = fen_total - fen_pre(p) - old_seg + d_out;
+            } else {
+                insert_pos = station_active_pos[node];
+                d_after = fen_total - fen_pre(p);
+            }
+            // tight lower bound: speed on/after the node is at most s1 (true weight before the change)
+            double s1 = maxSpeed - nu * (double)(is_new_station ? fw_pre(p - 1) : fw_pre(p));
+            double dlb = geom_detour / s1 + nu * (double)w * (double)d_after / (s1 * s1);
+            if (t_lb + dlb > maxTime + EPSILON) { PP(pp.lb_skip++); continue; }   // exact sweep would reject too
+            double smin = maxSpeed - nu * (double)(total_weight + w);
+            double dub = geom_detour / smin + nu * (double)w * (double)d_after / (smin * smin);
+
+            bool fast = (t_ub + dub <= SAFE);
+            if (!fast) {
+                if (dirty != INT_MAX) {
+                    PP(pp.recomp++); PP(pp.recomp_len += num_active - dirty);
+                    recompute();
+                    fast = (t_ub + dub <= SAFE);
+                }
+            }
+            if (!fast) {
+                // exact path: original lower-bound prune, then suffix sweep
+                double slack = maxTime - current_total_time;
+                double min_dt = geom_detour * inv_vmax + (w * dist_to_dest[node]) * inv_vmax_sq;
+                if (min_dt > slack + EPSILON) continue;
+            }
+
+            if (is_new_station) {
+                PP(pp.newst++); PP(pp.shift += num_active - insert_pos);
+                for (int s2 = num_active; s2 > insert_pos; --s2) {
+                    active_indices[s2] = active_indices[s2 - 1];
+                    seg_d[s2] = seg_d[s2 - 1];
+                    station_active_pos[tour[active_indices[s2]]] = s2;
+                }
+                active_indices[insert_pos] = p;
+                station_active_pos[node] = insert_pos;
+                seg_d[insert_pos] = d_in;
+                seg_d[insert_pos + 1] = d_out;
+                num_active++;
+            }
+            weight_accumulated[node] += w;
+
+            bool accept = true;
+            if (fast) {
+                PP(pp.fast++);
+                t_ub += dub; t_lb += dlb;
+                // prefix_time/prefix_weight from station insert_pos on are now stale
+                if (insert_pos < dirty) dirty = insert_pos;
+            } else {
+                // exact suffix sweep (unchanged)
+                double t_time; long weight_so_far; int start_s;
+                if (is_new_station) {
+                    if (insert_pos == 0) { t_time = 0.0; weight_so_far = 0; }
+                    else { t_time = prefix_time[insert_pos - 1]; weight_so_far = prefix_weight[insert_pos - 1]; }
+                    start_s = insert_pos;
+                } else {
+                    t_time = prefix_time[insert_pos];
+                    weight_so_far = prefix_weight[insert_pos] + w;
+                    start_s = insert_pos + 1;
+                }
+                PP(pp.exact++); PP(pp.exact_len += num_active - start_s);
+                for (int s2 = start_s; s2 < num_active; ++s2) {
+                    int curr = tour[active_indices[s2]];
+                    double speed = maxSpeed - nu * weight_so_far;
+                    t_time += seg_d[s2] / speed;
+                    if (t_time - EPSILON > maxTime) { accept = false; break; }
+                    weight_so_far += weight_accumulated[curr];
+                    temp_prefix_time[s2] = t_time;
+                    temp_prefix_weight[s2] = weight_so_far;
+                }
+                if (accept) {
+                    current_total_time = t_time; t_ub = t_time; t_lb = t_time;
+                    if (!is_new_station) prefix_weight[insert_pos] += w;
+                    for (int s2 = start_s; s2 < num_active; ++s2) {
+                        prefix_time[s2] = temp_prefix_time[s2];
+                        prefix_weight[s2] = temp_prefix_weight[s2];
+                    }
+                }
+            }
+
+            if (accept) PP(pp.accepted++); else PP(pp.rejected++);
+            if (accept) {
+                total_profit += items[j].profit;
+                total_weight += w;
+                tmp_packing[j] = true;
+                picked_items[num_picked++] = j;
+                fw_add(p, w);
+                if (is_new_station) {
+                    fen_add(p, d_in);
+                    fen_add(tour_pos[tour[active_indices[insert_pos + 1]]], (long long)d_out - old_seg);
+                    fen_total += d_in + d_out - old_seg;
+                }
+            } else {
+                weight_accumulated[node] -= w;
+                if (is_new_station) {
+                    for (int s2 = insert_pos; s2 < num_active - 1; ++s2) {
+                        active_indices[s2] = active_indices[s2 + 1];
+                        seg_d[s2] = seg_d[s2 + 1];
+                        station_active_pos[tour[active_indices[s2]]] = s2;
+                    }
+                    seg_d[insert_pos] = old_seg;
+                    PP(pp.unshift += num_active - 1 - insert_pos);
+                    num_active--;
+                }
+            }
+        }
+#ifdef PACK_PROF
+        pp.t_greedy += pp_now() - pt3; pp.stations += num_active;
+#endif
+        // clear Fenwick (sparse)
+        for (int s2 = 0; s2 < num_active; ++s2) {
+            fen_add(active_indices[s2], -(long long)seg_d[s2]);
+            fw_add(active_indices[s2], -(long long)weight_accumulated[tour[active_indices[s2]]]);
+        }
+
+        if (total_profit > best_profit) {
+            best_profit = total_profit;
+            best_picked_cnt = num_picked;   // sparse snapshot instead of memcpy(nItems)
+            memcpy(best_picked_idx, picked_items, num_picked * sizeof(int));
+            best_total_weight = total_weight;
+        }
+
+        // Sparse reset
+        for (int p = 0; p < num_picked; ++p) {
+            tmp_packing[picked_items[p]] = false;
+        }
+        for (int s = 0; s < num_active; ++s) {
+            weight_accumulated[tour[active_indices[s]]] = 0;
+        }
+#endif
+    }
+
+    // Reset in_tour
+    for (int i = 0; i < tourLen; ++i) in_tour[tour[i]] = false;
+
+    best.totalProfit = best_profit;
+    for (int p = 0; p < best_picked_cnt; ++p) best.picked[best_picked_idx[p]] = true;
+    best.totalWeight = best_total_weight;
+    return best;
+}
