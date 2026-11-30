@@ -237,6 +237,7 @@ int main(int argc, char* argv[]) {
     }
     log_debug("aco: stopping after ", iteration, " generations");
     printf("Generations: %d\nPacking calls: %lld\n", iteration - 1, g_pack_calls);
+    fp_report();
 #ifdef STAT_PROF
     {
         double loop = elapsed_time();   // clock already excludes measurement overhead

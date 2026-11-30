@@ -36,6 +36,9 @@ int cityIdToNodeIdx[MAX_CITIES];     // 1-based city ID -> 0-based node index
 
 double nu;
 
+// All-items fast path (branch optv2-allitems-fastpath): per-city item totals.
+long long cityW[MAX_CITIES], cityP[MAX_CITIES];
+
 void packInit() {
     log_debug("packing: initializing packing structures");
     log_debug("packing: nCities=", nCities, ", nItems=", nItems,
@@ -62,6 +65,15 @@ void packInit() {
     for (long k = 0; k < nItems; ++k) {
         int nodeIdx = cityIdToNodeIdx[items[k].city];
         if (nodeIdx != -1) itemsByCity[count[nodeIdx]++] = (int)k;
+    }
+    // per-city totals for the all-items fast path. Same mapping as the item
+    // collection in pack_full() (cityIdToNodeIdx[items[j].city]).
+    for (long i = 0; i < nCities; ++i) { cityW[i] = 0; cityP[i] = 0; }
+    for (long k = 0; k < nItems; ++k) {
+        int nodeIdx = cityIdToNodeIdx[items[k].city];
+        if (nodeIdx < 0) continue;
+        cityW[nodeIdx] += items[k].weight;
+        cityP[nodeIdx] += items[k].profit;
     }
 
     // --- speed / capacity constants for evaluate() ---
@@ -192,7 +204,7 @@ static inline double pp_now() { return chrono::duration<double>(chrono::steady_c
 #else
 #define PK_INC(f) ((void)0)
 #endif
-Packing pack(const int* tour, int tourLen) {
+static Packing pack_full(const int* tour, int tourLen) {
     ++g_pack_calls;
 #ifdef PACK_PROF
     double pt0 = pp_now();
@@ -855,4 +867,183 @@ Packing pack(const int* tour, int tourLen) {
     g_pk_end_tsc = pk_tsc(); pk.c_final += g_pk_end_tsc - kl; pk.c_total += g_pk_end_tsc - k0;
 #endif
     return best;
+}
+
+// =====================================================================================
+// All-items fast path (branch optv2-allitems-fastpath)
+//   If the plan "take every item of every city on the route" satisfies capacity and the
+//   time limit, it is optimal for this route, and pack_full() returns exactly this plan
+//   (every subset of a feasible set is feasible; checked with -DFP_VERIFY). The plan is
+//   then returned without item collection / scoring / radix sort / greedy.
+//   Feasibility uses the same model and arithmetic as pack_full():
+//     stations = cities with item weight > 0, plus the destination;
+//     segment  = distance(previous station (or city 0), station);
+//     speed    = maxSpeed - nu * (long weight picked before the segment);
+//     time     : accept iff !(t - EPSILON > maxTime)   (the exact-sweep rule);
+//     capacity : W <= capacity.
+//   RNG: the 3 * ptries ran01() draws of pack_full() are consumed, so the seed stream
+//   does not change.
+//   -DNO_FASTPATH : same wrapper, counters and timers, always pack_full() (A/B baseline)
+//   -DFP_VERIFY   : on every hit, also run pack_full() from the same seed and compare
+// =====================================================================================
+struct FastPathStat {
+    long long calls = 0, hits = 0, fallback = 0, fb_cap = 0, fb_time = 0;
+    long long hit_items = 0, check_cities = 0;
+    double t_check_hit = 0, t_check_fb = 0, t_fill = 0, t_full_fb = 0, t_total = 0;
+    // FP_VERIFY
+    long long v_cmp = 0, v_mismatch_plan = 0, v_mismatch_profit = 0, v_mismatch_weight = 0,
+              v_mismatch_seed = 0, v_mismatch_eval = 0, v_fb_allpicked = 0;
+    double t_full_on_hits = 0, v_max_dt = 0;
+} fp;
+static inline double fp_now() { return chrono::duration<double>(chrono::steady_clock::now().time_since_epoch()).count(); }
+
+// returns 0 = feasible, 1 = capacity exceeded, 2 = time exceeded
+static int allitems_check(const int* tour, int tourLen, long long& W, long long& P, double& t) {
+    const double EPSILON = 1e-9;
+    const int dest_node = tour[tourLen - 1];
+    int prev_st = 0;
+    long wsf = 0;
+    W = 0; P = 0; t = 0.0;
+    for (int i = 0; i < tourLen; ++i) {
+        int u = tour[i];
+        long long cw = cityW[u];
+        if (cw == 0 && u != dest_node) continue;          // not a station
+        double speed = maxSpeed - nu * wsf;
+        t += distance(prev_st, u) / speed;
+        if (t - EPSILON > maxTime) { fp.check_cities += i + 1; return 2; }   // t only grows
+        W += cw; P += cityP[u];
+        if (W > capacity) { fp.check_cities += i + 1; return 1; }
+        wsf = (long)W;
+        prev_st = u;
+    }
+    fp.check_cities += tourLen;
+    return 0;
+}
+
+#ifdef FP_VERIFY
+// independent evaluation of a plan: per-city weight from picked[], station model
+static long long fpv_w[MAX_CITIES];
+static double plan_time(const int* tour, int tourLen, const bool* picked, long long& W, long long& P) {
+    for (int i = 0; i < tourLen; ++i) fpv_w[tour[i]] = 0;
+    W = 0; P = 0;
+    for (int i = 0; i < tourLen; ++i) {
+        int u = tour[i];
+        for (int k = cityItemStart[u]; k < cityItemStart[u + 1]; ++k) {
+            int j = itemsByCity[k];
+            if (picked[j]) { fpv_w[u] += items[j].weight; W += items[j].weight; P += items[j].profit; }
+        }
+    }
+    const int dest_node = tour[tourLen - 1];
+    int prev_st = 0; long wsf = 0; double t = 0.0;
+    for (int i = 0; i < tourLen; ++i) {
+        int u = tour[i];
+        if (fpv_w[u] == 0 && u != dest_node) continue;
+        t += distance(prev_st, u) / (maxSpeed - nu * wsf);
+        wsf += (long)fpv_w[u];
+        prev_st = u;
+    }
+    return t;
+}
+static Packing fpv_ref;
+#endif
+
+Packing pack(const int* tour, int tourLen) {
+    const double t0 = fp_now();
+    fp.calls++;
+#ifndef NO_FASTPATH
+    long long W, P; double t_all;
+#ifdef FP_VERIFY
+    const long seed_in = seed;
+#endif
+    const int r = allitems_check(tour, tourLen, W, P, t_all);
+    const double t1 = fp_now();
+    if (r == 0) {
+        fp.hits++; fp.t_check_hit += t1 - t0;
+        ++g_pack_calls;
+        Packing best;
+        memset(best.picked, 0, nItems);
+        long long n = 0;
+        for (int i = 0; i < tourLen; ++i) {
+            int u = tour[i];
+            for (int k = cityItemStart[u]; k < cityItemStart[u + 1]; ++k) best.picked[itemsByCity[k]] = true;
+            n += cityItemStart[u + 1] - cityItemStart[u];
+        }
+        best.totalProfit = (long)P;
+        best.totalWeight = (long)W;
+        for (int a = 0; a < packParams.ptries; ++a) { ran01(&seed); ran01(&seed); ran01(&seed); }
+        fp.hit_items += n;
+#ifdef STAT_PROF
+        pk.calls++; pk.items_avail += n; g_pk_last_avail = (int)n; g_pk_last_sel = (int)n; g_pk_end_tsc = pk_tsc();
+#endif
+        const double t2 = fp_now();
+        fp.t_fill += t2 - t1; fp.t_total += t2 - t0;
+#ifdef FP_VERIFY
+        {
+            const long seed_fast = seed;
+            seed = seed_in;
+            const double v0 = fp_now();
+            fpv_ref = pack_full(tour, tourLen);
+            fp.t_full_on_hits += fp_now() - v0;
+            --g_pack_calls;                      // the reference call is not a solver call
+            fp.v_cmp++;
+            if (seed != seed_fast) fp.v_mismatch_seed++;
+            if (fpv_ref.totalProfit != best.totalProfit) fp.v_mismatch_profit++;
+            if (fpv_ref.totalWeight != best.totalWeight) fp.v_mismatch_weight++;
+            if (memcmp(fpv_ref.picked, best.picked, nItems) != 0) fp.v_mismatch_plan++;
+            long long Wr, Pr, Wf, Pf;
+            const double tr = plan_time(tour, tourLen, fpv_ref.picked, Wr, Pr);
+            const double tf = plan_time(tour, tourLen, best.picked, Wf, Pf);
+            fp.v_max_dt = max(fp.v_max_dt, max(fabs(tr - tf), fabs(tf - t_all)));
+            if (Wf != W || Pf != P || Wr != fpv_ref.totalWeight || Pr != fpv_ref.totalProfit ||
+                Wf > capacity || tf - 1e-9 > maxTime)
+                fp.v_mismatch_eval++;
+            seed = seed_fast;
+        }
+#endif
+        return best;
+    }
+    fp.fallback++; (r == 1 ? fp.fb_cap : fp.fb_time)++;
+    fp.t_check_fb += t1 - t0;
+#else
+    const double t1 = t0;
+#endif
+    Packing res = pack_full(tour, tourLen);
+    const double t2 = fp_now();
+    fp.t_full_fb += t2 - t1; fp.t_total += t2 - t0;
+#if defined(FP_VERIFY) && !defined(NO_FASTPATH)
+    {   // a fallback where the greedy still took every item = a missed hit
+        long long n = 0, sel = 0;
+        for (int i = 0; i < tourLen; ++i)
+            for (int k = cityItemStart[tour[i]]; k < cityItemStart[tour[i] + 1]; ++k) { n++; sel += res.picked[itemsByCity[k]]; }
+        if (sel == n) fp.v_fb_allpicked++;
+    }
+#endif
+    return res;
+}
+
+void fp_report() {
+#ifdef NO_FASTPATH
+    printf("[fp] mode=OFF (baseline: pack_full only)\n");
+#elif defined(FP_VERIFY)
+    printf("[fp] mode=ON+VERIFY\n");
+#else
+    printf("[fp] mode=ON\n");
+#endif
+    printf("[fp] pack() calls=%lld hits=%lld (%.1f %%) fallback=%lld (capacity=%lld time=%lld)\n",
+           fp.calls, fp.hits, fp.calls ? 100.0 * fp.hits / fp.calls : 0.0, fp.fallback, fp.fb_cap, fp.fb_time);
+    printf("[fp] check time: hits %.4f s, fallbacks %.4f s, cities scanned %lld\n",
+           fp.t_check_hit, fp.t_check_fb, fp.check_cities);
+    printf("[fp] fill (all-items plan + RNG skip): %.4f s for %lld items\n", fp.t_fill, fp.hit_items);
+    printf("[fp] pack_full() time on fallback (or all, if OFF) calls: %.3f s\n", fp.t_full_fb);
+    printf("[fp] total pack() time: %.3f s\n", fp.t_total);
+#ifdef FP_VERIFY
+    printf("[fp] verify: compared=%lld plan_mismatch=%lld profit_mismatch=%lld weight_mismatch=%lld seed_mismatch=%lld "
+           "eval_mismatch=%lld max|dt|=%.3g; fallback calls where the greedy still took all items=%lld\n",
+           fp.v_cmp, fp.v_mismatch_plan, fp.v_mismatch_profit, fp.v_mismatch_weight, fp.v_mismatch_seed,
+           fp.v_mismatch_eval, fp.v_max_dt, fp.v_fb_allpicked);
+    printf("[fp] verify: pack_full() on hit routes %.3f s vs fast path (check+fill) %.4f s -> saved on hits %.3f s; "
+           "check cost on fallbacks %.4f s; net saved %.3f s\n",
+           fp.t_full_on_hits, fp.t_check_hit + fp.t_fill, fp.t_full_on_hits - fp.t_check_hit - fp.t_fill,
+           fp.t_check_fb, fp.t_full_on_hits - fp.t_check_hit - fp.t_fill - fp.t_check_fb);
+#endif
 }
