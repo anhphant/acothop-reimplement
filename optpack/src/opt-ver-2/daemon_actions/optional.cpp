@@ -115,6 +115,14 @@ public:
                 sp_shift_clock(sp_now() - o0);
             }
 #endif
+            {   // RWT counters (construction end, before LS)
+                g_rwt.ants++;
+                g_rwt.stop[ant.rwt_stop]++;
+                g_rwt.mask_steps += ant.rwt_mask_steps;
+                const double r = ant.sh_r_end;
+                int bin = !ant.sh_cap_ok ? 6 : r < 0.8 ? 0 : r < 1.0 ? 1 : r < 1.05 ? 2 : r < 1.2 ? 3 : r < 1.4 ? 4 : 5;
+                g_rwt.rbin[bin]++;
+            }
 #ifdef SHADOW_VERIFY
             // shadow at the end of construction vs the fast-path check on the same
             // (pre-LS) tour; full all-items time without early exit
@@ -160,9 +168,10 @@ public:
                     const double t1_ = all_time(ant.state.sequence, ant.state.sequenceSize, W1, P1);
                     long long L0 = ant.sh_L, L1 = 0;
                     for (int i = 0; i + 1 < ant.state.sequenceSize; ++i) L1 += distance(ant.state.sequence[i], ant.state.sequence[i + 1]);
-                    fprintf(stderr, "[sh] it=%d a=%d n=%d r0=%.9f r1=%.9f L0=%lld L1=%lld P=%lld W=%lld profit=%.0f gb=%.0f\n",
+                    fprintf(stderr, "[sh] it=%d a=%d n=%d r0=%.9f r1=%.9f L0=%lld L1=%lld P=%lld W=%lld profit=%.0f gb=%.0f stop=%d cap=%d mk=%ld\n",
                             iteration, a, ant.state.sequenceSize, ant.sh_r_end, t1_ / maxTime, L0, L1,
-                            ant.sh_P, ant.sh_q, post_ls_cost, has_best_solution ? best_cost : -1.0);
+                            ant.sh_P, ant.sh_q, post_ls_cost, has_best_solution ? best_cost : -1.0,
+                            ant.rwt_stop, (int)ant.sh_cap_ok, ant.rwt_mask_steps);
                 }
 #endif
 #ifdef TOPK_PROBE

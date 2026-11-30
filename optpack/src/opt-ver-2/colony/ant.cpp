@@ -30,6 +30,9 @@ struct Ant {
     int sh_prev = 0;        // last station (city 0 at start)
     bool sh_cap_ok = true;  // sh_q <= capacity
     double sh_r_end = -1;   // r_close() just before the destination was appended
+    // RWT (§2.2): stop reason 0 natural choice, 1 r >= b, 2 capacity, 3 mask left no candidate
+    int rwt_stop = 0;
+    long rwt_mask_steps = 0;  // steps where the masked destination was in kNN(current)
 #ifdef SHADOW_VERIFY
     long long shv_checks = 0, shv_mismatch = 0;
 #endif
@@ -62,6 +65,7 @@ struct Ant {
         memory.reset(numberOfComponents);
         memory.visit(nCities);   // dummy node (id == nCities) is never a candidate
         sh_q = 0; sh_P = 0; sh_t = 0.0; sh_L = 0; sh_prev = 0; sh_cap_ok = true; sh_r_end = -1;
+        rwt_stop = 0; rwt_mask_steps = 0;
 #ifdef STAT_PROF
         cs_path = 0; cs_rank = -1; cs_free = -1; cs_prob = -1;
         for (int k = 0; k < 5; ++k) cs_cnt[k] = 0;
@@ -131,6 +135,12 @@ struct Ant {
         const Component& current = componentList[state.sequence[state.sequenceSize - 1]];
         // Special arcs + nearest base arc instead of the O(n) scan (opt-time.md §1.1).
         int next_city = Pheromone.best_next(current.id, memory.visited_components);
+        if (next_city < 0 && params.rwt_a > 0 && state.sequence[state.sequenceSize - 1] != nCities - 1) {
+            // the RWT mask on the destination left no candidate: close the route
+            memory.visited_components[nCities - 1] = false;
+            rwt_stop = 3;
+            next_city = nCities - 1;
+        }
         if (next_city < 0) next_city = nCities + 1;   // sentinel == instance.n
 #ifdef NEXT_VERIFY
         int ref = choose_best_next_scan(current);
@@ -213,6 +223,33 @@ struct Ant {
 
         const int phase = state.sequenceSize;
         const Component& current = componentList[state.sequence[state.sequenceSize - 1]];
+
+        // ---- RWT (§2.2). Off (all params 0) => no extra work, no RNG change. ----
+        // The destination is not visited here (otherwise termination_condition()).
+        // Lower bound: mask the destination through its visited flag, which removes it
+        // from all four selection paths (kNN roulette, tier-2, kNN argmax, best_next).
+        // Upper bound / capacity: append the destination now, without an RNG draw.
+        if (params.rwt_a > 0 || params.rwt_b > 0 || params.rwt_cap) {
+            const int e = nCities - 1;
+            if (!sh_cap_ok && params.rwt_cap) {
+                memory.visited_components[e] = false;
+                rwt_stop = 2;
+                visit_component(componentList[e]);
+                return;
+            }
+            const double r = r_close();
+            if (params.rwt_b > 0 && r >= params.rwt_b) {
+                memory.visited_components[e] = false;
+                rwt_stop = 1;
+                visit_component(componentList[e]);
+                return;
+            }
+            const bool mask = params.rwt_a > 0 && r < params.rwt_a;
+            memory.visited_components[e] = mask;
+            if (mask)
+                for (int k = 0; k < NN_ANTS; ++k)
+                    if (knn[current.id][k] == e) { ++rwt_mask_steps; break; }
+        }
 
         static double prob_ptr[MAX_CITIES + 1];
         double sum_prob = 0.0;

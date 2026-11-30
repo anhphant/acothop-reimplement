@@ -1027,7 +1027,17 @@ struct ShadowVerify {
               rend_mismatch = 0, check_mismatch = 0, feas_mismatch = 0, cap_invalid = 0;
 } g_shv;
 #endif
+// RWT per-run counters (filled in optional.cpp after construction, before LS)
+struct RwtStat {
+    long long ants = 0, stop[4] = {0, 0, 0, 0}, mask_steps = 0;
+    long long rbin[7] = {0, 0, 0, 0, 0, 0, 0};   // r_end <0.8 | 0.8-1.0 | 1.0-1.05 | 1.05-1.2 | 1.2-1.4 | >=1.4 | cap-invalid
+} g_rwt;
 void fp_report() {
+    printf("[rwt] a=%.3f b=%.3f cap=%d | ants=%lld stop: natural=%lld upper=%lld capacity=%lld mask-exhausted=%lld | "
+           "masked kNN steps=%lld | r_end bins <0.8:%lld 0.8-1:%lld 1-1.05:%lld 1.05-1.2:%lld 1.2-1.4:%lld >=1.4:%lld cap-invalid:%lld\n",
+           params.rwt_a, params.rwt_b, params.rwt_cap, g_rwt.ants, g_rwt.stop[0], g_rwt.stop[1], g_rwt.stop[2],
+           g_rwt.stop[3], g_rwt.mask_steps, g_rwt.rbin[0], g_rwt.rbin[1], g_rwt.rbin[2], g_rwt.rbin[3],
+           g_rwt.rbin[4], g_rwt.rbin[5], g_rwt.rbin[6]);
 #ifdef SHADOW_VERIFY
     printf("[sh] verify: ants=%lld | mid-construction checks=%lld mismatch=%lld | end: W/P mismatch=%lld "
            "t mismatch=%lld r_end mismatch=%lld | vs allitems_check: value mismatch=%lld feasibility mismatch=%lld | "

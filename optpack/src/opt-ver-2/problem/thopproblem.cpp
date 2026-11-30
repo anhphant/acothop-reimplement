@@ -34,6 +34,10 @@ public:
     int logscore = 1;        // packing score: 0 = pow (teacher), 1 = log-space (baseline)
     int max_generations = 0; // testing only: 0 = use time limit, N = stop after N gens
     int prepack = 0;         // 1 = also pack every ant BEFORE LS (old behaviour, enables LS revert); 0 = pack only after LS
+    // Resource-Window Termination (next_improvement.md §2.2); r = shadow all-items time / maxTime
+    double rwt_a = 0.0;      // > 0: mask the destination while r < rwt_a (RWT-L)
+    double rwt_b = 0.0;      // > 0: append the destination as soon as r >= rwt_b (RWT-U)
+    int rwt_cap = 0;         // 1: append the destination as soon as the all-items load exceeds capacity
     string logfile = "";
 } params;
 
