@@ -77,6 +77,9 @@ public:
             pre_ls_cost[a] = ant.state.solution_cost();
             auto t2 = chrono::high_resolution_clock::now();
             pack_time += chrono::duration_cast<chrono::microseconds>(t2 - t1).count();
+#ifdef STAT_PROF
+            sp.t_prepack += chrono::duration<double>(t2 - t1).count();
+#endif
             pre_seq_size[a] = ant.state.sequenceSize;
             for (int i = 0; i < ant.state.sequenceSize; ++i) pre_seq[(size_t)a * MAX_CITIES + i] = ant.state.sequence[i];
             if (params.local_search_flag > 0) {
@@ -93,6 +96,23 @@ public:
             Ant& ant = Colony.ants[a];
             if (ant.state.sequenceSize == 0) continue;
             double cost = pre_ls_cost[a];
+#ifdef STAT_PROF
+            double st_pre = pre_ls_cost[a], st_len0 = 0;
+            {
+                double o0 = sp_now();
+                for (int i = 0; i + 1 < ant.state.sequenceSize; ++i)
+                    st_len0 += distance(ant.state.sequence[i], ant.state.sequence[i + 1]);
+                if (!do_prepack && params.local_search_flag > 0) {
+                    // shadow pre-LS pack: RNG saved/restored, not counted, not timed
+                    static Packing shadow;
+                    long saved_seed = seed;
+                    shadow = pack(ant.state.sequence, ant.state.sequenceSize);
+                    seed = saved_seed; --g_pack_calls;
+                    st_pre = (double)shadow.totalProfit;
+                }
+                sp_shift_clock(sp_now() - o0);
+            }
+#endif
             if (params.local_search_flag > 0) {
                 auto t3 = chrono::high_resolution_clock::now();
                 ls_run(ant.state, params.local_search_flag);
@@ -134,6 +154,54 @@ public:
                 } else {
                     cost = post_ls_cost;
                 }
+#ifdef STAT_PROF
+                {
+                    sp.t_ls += chrono::duration<double>(t4 - t3).count();
+                    sp.t_postpack += chrono::duration<double>(t5 - t4).count();
+                    double o0 = sp_now();
+                    const State& S = ant.state;          // the tour/packing actually kept
+                    // len1 = 2-opt tour length (all visited cities). Travel time follows the
+                    // ThOP evaluation (= pack, = thop_check): start -> picked cities -> end,
+                    // cities without picked items are skipped.
+                    double len1 = 0, tt = 0; long W = 0; int stations = 0;
+                    for (int i = 0; i + 1 < S.sequenceSize; ++i) len1 += distance(S.sequence[i], S.sequence[i + 1]);
+                    int prev = S.sequence[0];
+                    for (int i = 0; i < S.sequenceSize; ++i) {
+                        int c = S.sequence[i]; long wc = 0;
+                        for (int k = cityItemStart[c]; k < cityItemStart[c + 1]; ++k)
+                            if (S.packing.picked[itemsByCity[k]]) wc += items[itemsByCity[k]].weight;
+                        bool last = (i + 1 == S.sequenceSize);
+                        if (wc) ++stations;
+                        if (i > 0 && (wc || last)) {
+                            tt += distance(prev, c) / (maxSpeed - nu * W);
+                            prev = c;
+                        }
+                        W += wc;
+                    }
+                    bool reverted = do_prepack && post_ls_cost < pre_ls_cost[a];
+                    double wcap = (double)W / capacity, tT = tt / maxTime;
+                    sp.ants++;
+                    sp.ls_exch += g_ls_last_exch;
+                    if (g_ls_last_exch > 0) sp.ls_changed++;
+                    if (post_ls_cost > st_pre) { sp.prof_up++; sp.sum_gain_up += post_ls_cost - st_pre; }
+                    else if (post_ls_cost < st_pre) { sp.prof_down++; sp.sum_loss_down += st_pre - post_ls_cost; }
+                    else sp.prof_eq++;
+                    if (reverted) sp.reverts++;
+                    if (cost > best_cost) sp.pack_global_best++;
+                    if (cost <= 0) sp.pack_zero++;
+                    sp.sum_len0 += st_len0; sp.sum_len1 += len1;
+                    sp.sum_cities += S.sequenceSize; sp.sum_stations += stations;
+                    sp.sum_wcap += wcap; sp.sum_tT += tT;
+                    sp.min_wcap = min(sp.min_wcap, wcap); sp.max_wcap = max(sp.max_wcap, wcap);
+                    sp.min_tT = min(sp.min_tT, tT); sp.max_tT = max(sp.max_tT, tT);
+                    if (tT >= 0.999) sp.time_binding++;
+                    if (wcap >= 0.999) sp.cap_binding++;
+                    fprintf(stderr, "[ant] it=%d a=%d exch=%lld len0=%.0f len1=%.0f n=%d st=%d pre=%.0f post=%.0f kept=%.0f rev=%d wcap=%.6f tT=%.9f\n",
+                            iteration, a, g_ls_last_exch, st_len0, len1, S.sequenceSize, stations,
+                            st_pre, post_ls_cost, cost, (int)reverted, wcap, tT);
+                    sp_shift_clock(sp_now() - o0);
+                }
+#endif
                 // === matches realbench local_search(): if (termination_condition()) return; ===
                 if (cost > iter_best_cost) { iter_best_cost = cost; iter_best_ant = &ant; }
                 if (termination_criterion()) goto phase2_done;

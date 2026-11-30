@@ -301,6 +301,9 @@ void two_opt_first(long int *tour, long int t_size) {
     if (tour[0] != 0 || tour[1] == LS_N - 1) rotate_tour(tour, n);
     tour[n] = tour[0];
 
+#ifdef STAT_PROF
+    g_ls_last_exch = n_exchanges;
+#endif
     free(random_vector); free(dlb); free(pos);
     free(nn_list); free(original_tour);
 }

@@ -55,3 +55,26 @@ void log_debug(Args&&... args) {
     (cerr << ... << args);
     cerr << '\n';
 }
+
+#ifdef STAT_PROF
+// -DSTAT_PROF: runtime split + per-ant effectiveness counters (see daemon_actions/optional.cpp).
+// Time spent on pure measurement (shadow pre-LS pack, tour/time evaluation) is removed from
+// the clock by shifting start_time, so the run gets the same 900 s budget for real work.
+struct StatProf {
+    double t_cons = 0, t_prepack = 0, t_ls = 0, t_postpack = 0;
+    double t_evap = 0, t_daemon = 0, t_total_info = 0, t_search_ctl = 0, t_overhead = 0;
+    long long ants = 0, ls_changed = 0, ls_exch = 0;
+    long long prof_up = 0, prof_down = 0, prof_eq = 0, reverts = 0;
+    long long pack_iter_best = 0, pack_global_best = 0, pack_zero = 0;
+    double sum_len0 = 0, sum_len1 = 0, sum_cities = 0, sum_stations = 0;
+    double sum_wcap = 0, sum_tT = 0, sum_gain_up = 0, sum_loss_down = 0;
+    double min_tT = 1e9, max_tT = 0, min_wcap = 1e9, max_wcap = 0;
+    long long time_binding = 0, cap_binding = 0;   // >= 99.9 % of the limit
+} sp;
+long long g_ls_last_exch = 0;
+inline void sp_shift_clock(double sec) {   // exclude measurement time from the budget
+    start_time += chrono::duration_cast<chrono::steady_clock::duration>(chrono::duration<double>(sec));
+    sp.t_overhead += sec;
+}
+inline double sp_now() { return chrono::duration<double>(chrono::steady_clock::now().time_since_epoch()).count(); }
+#endif

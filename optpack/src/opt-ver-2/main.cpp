@@ -201,19 +201,67 @@ int main(int argc, char* argv[]) {
         fprintf(stderr, "[prof] it=%d best_next calls=%lld backup_hit=%lld ring=%lld ring_cells=%lld none=%lld\n",
                 iteration, nextGrid.calls, nextGrid.hit_backup, nextGrid.ring_calls, nextGrid.ring_cells, nextGrid.none);
         nextGrid.calls = nextGrid.hit_backup = nextGrid.ring_calls = nextGrid.ring_cells = nextGrid.none = 0;
+#ifdef STAT_PROF
+        sp.t_cons += chrono::duration<double>(ct2 - ct1).count();
+#endif
         Optional.update_statistics(iteration);
+#ifdef STAT_PROF
+        double q1 = sp_now();
+#endif
         Pheromone.pheromone_evaporation();
+#ifdef STAT_PROF
+        double q2 = sp_now();
+#endif
         Optional.daemon_actions(iteration);
+#ifdef STAT_PROF
+        double q3 = sp_now();
+#endif
         Optional.search_control_and_statistics(iteration);
+#ifdef STAT_PROF
+        double q4 = sp_now();
+#endif
         // Compute total for the next generation (matches realbench pheromone_trail_update).
         if (params.local_search_flag > 0)
             Pheromone.compute_nn_list_total_information();
         else
             Pheromone.compute_total_information();
+#ifdef STAT_PROF
+        double q5 = sp_now();
+        sp.t_evap += q2 - q1; sp.t_daemon += q3 - q2; sp.t_search_ctl += q4 - q3; sp.t_total_info += q5 - q4;
+#endif
         iteration++;
     }
     log_debug("aco: stopping after ", iteration, " generations");
     printf("Generations: %d\nPacking calls: %lld\n", iteration - 1, g_pack_calls);
+#ifdef STAT_PROF
+    {
+        double loop = elapsed_time();   // clock already excludes measurement overhead
+        double other = loop - sp.t_cons - sp.t_prepack - sp.t_ls - sp.t_postpack
+                       - sp.t_evap - sp.t_daemon - sp.t_total_info;
+        auto row = [&](const char* n, double t) { printf("[stat] %-26s %9.2f s %6.2f %%\n", n, t, 100 * t / loop); };
+        printf("[stat] loop_wall=%.2f s (measurement overhead excluded: %.2f s)\n", loop, sp.t_overhead);
+        row("tour_construction", sp.t_cons);
+        row("pack_before_2opt", sp.t_prepack);
+        row("2opt", sp.t_ls);
+        row("pack_after_2opt", sp.t_postpack);
+        row("pheromone_update", sp.t_evap + sp.t_daemon + sp.t_total_info);
+        row("  evaporation", sp.t_evap);
+        row("  deposit+limits(daemon)", sp.t_daemon);
+        row("  total_info(nn_list)", sp.t_total_info);
+        row("other", other);
+        row("  search_control", sp.t_search_ctl);
+        double A = sp.ants ? (double)sp.ants : 1;
+        printf("[stat] ants=%lld ls_changed=%lld (%.2f %%) ls_exch_avg=%.1f\n", sp.ants, sp.ls_changed, 100 * sp.ls_changed / A, sp.ls_exch / A);
+        printf("[stat] len_before_avg=%.0f len_after_avg=%.0f (%.3f %%)\n", sp.sum_len0 / A, sp.sum_len1 / A, 100 * (sp.sum_len1 - sp.sum_len0) / sp.sum_len0);
+        printf("[stat] profit post>pre=%lld (%.2f %%, avg +%.0f) post<pre=%lld (%.2f %%, avg -%.0f) equal=%lld reverts=%lld\n",
+               sp.prof_up, 100 * sp.prof_up / A, sp.prof_up ? sp.sum_gain_up / sp.prof_up : 0.0,
+               sp.prof_down, 100 * sp.prof_down / A, sp.prof_down ? sp.sum_loss_down / sp.prof_down : 0.0, sp.prof_eq, sp.reverts);
+        printf("[stat] ant_beats_best_so_far=%lld zero_profit=%lld\n", sp.pack_global_best, sp.pack_zero);
+        printf("[stat] cities_avg=%.1f / %ld stations_avg=%.1f\n", sp.sum_cities / A, nCities, sp.sum_stations / A);
+        printf("[stat] W/C avg=%.4f min=%.4f max=%.4f (>=0.999: %lld)\n", sp.sum_wcap / A, sp.min_wcap, sp.max_wcap, sp.cap_binding);
+        printf("[stat] t/T avg=%.6f min=%.6f max=%.6f (>=0.999: %lld)\n", sp.sum_tT / A, sp.min_tT, sp.max_tT, sp.time_binding);
+    }
+#endif
 #ifdef PACK_PROF
     fprintf(stderr, "[packprof] calls=%lld prep=%.2fs score=%.2fs sort=%.2fs greedy=%.2fs\n"
             "[packprof] items=%lld ties=%lld cap_skip=%lld tried=%lld lb_skip=%lld fast=%lld exact=%lld exact_len=%lld recomp=%lld recomp_len=%lld\n"
