@@ -17,6 +17,33 @@ struct Ant {
 
     State state;
     Memory memory;
+
+    // ---- shadow all-items state of the prefix (next_improvement.md §2.1) ----
+    // Same station model and arithmetic as pack()/allitems_check(): stations are the
+    // cities with cityW > 0 plus the destination; segment = distance(previous station
+    // (or city 0), station); speed = maxSpeed - nu * (long) weight before the segment.
+    // Measurement only so far: no effect on choices or RNG.
+    long long sh_q = 0;     // weight if every item of the prefix is picked
+    long long sh_P = 0;     // profit of every item of the prefix
+    double sh_t = 0.0;      // all-items travel time of the prefix (start -> last station)
+    long long sh_L = 0;     // prefix length over all visited cities (for r_empty)
+    int sh_prev = 0;        // last station (city 0 at start)
+    bool sh_cap_ok = true;  // sh_q <= capacity
+    double sh_r_end = -1;   // r_close() just before the destination was appended
+#ifdef SHADOW_VERIFY
+    long long shv_checks = 0, shv_mismatch = 0;
+#endif
+
+    // T_close / maxTime: all-items time if the route were closed now (direct to the
+    // destination). Exactly the all-items time of (prefix, dest) when sh_cap_ok.
+    // Fallback when the all-items plan exceeds capacity: empty-load time
+    // (L + d(last, dest)) / vmax / maxTime.
+    double r_close() const {
+        const int e = nCities - 1;
+        const int last = state.sequence[state.sequenceSize - 1];
+        if (!sh_cap_ok) return (double)(sh_L + distance(last, e)) / maxSpeed / maxTime;
+        return (sh_t + distance(sh_prev, e) / (maxSpeed - nu * (long)sh_q)) / maxTime;
+    }
 #ifdef STAT_PROF
     // construction trace (measurement only; no effect on choices or RNG)
     // path of a selection: 0 start, 1 kNN roulette, 2 ESACO tier-2 roulette,
@@ -34,6 +61,7 @@ struct Ant {
         state.sequenceSize = 0;
         memory.reset(numberOfComponents);
         memory.visit(nCities);   // dummy node (id == nCities) is never a candidate
+        sh_q = 0; sh_P = 0; sh_t = 0.0; sh_L = 0; sh_prev = 0; sh_cap_ok = true; sh_r_end = -1;
 #ifdef STAT_PROF
         cs_path = 0; cs_rank = -1; cs_free = -1; cs_prob = -1;
         for (int k = 0; k < 5; ++k) cs_cnt[k] = 0;
@@ -50,8 +78,36 @@ struct Ant {
     /*------------------------------------------------------------*/
 
     void visit_component(const Component& component) {
+        {   // shadow update, O(1)
+            const int u = component.id, e = nCities - 1;
+            if (state.sequenceSize > 0) {
+                if (u == e) sh_r_end = r_close();
+                sh_L += distance(state.sequence[state.sequenceSize - 1], u);
+            }
+            if (cityW[u] != 0 || u == e) {
+                if (sh_cap_ok) sh_t += distance(sh_prev, u) / (maxSpeed - nu * (long)sh_q);
+                sh_q += cityW[u]; sh_P += cityP[u];
+                if (sh_q > capacity) sh_cap_ok = false;
+                sh_prev = u;
+            }
+        }
         state.sequence[state.sequenceSize++] = component.id;
         memory.visit(component.id);
+#ifdef SHADOW_VERIFY
+        // every 4096 steps: brute-force all-items time of (prefix, dest) vs r_close()
+        if (sh_cap_ok && (state.sequenceSize & 4095) == 0 && component.id != nCities - 1) {
+            const int e = nCities - 1;
+            int pv = 0; long w = 0; double t = 0.0;
+            for (int i = 0; i <= state.sequenceSize; ++i) {
+                int c = (i < state.sequenceSize) ? state.sequence[i] : e;
+                if (cityW[c] == 0 && c != e) continue;
+                t += distance(pv, c) / (maxSpeed - nu * w);
+                w += (long)cityW[c]; pv = c;
+            }
+            shv_checks++;
+            if (t / maxTime != r_close()) shv_mismatch++;
+        }
+#endif
 #ifdef STAT_PROF
         cs_cnt[cs_path]++;
         if (component.id == nCities - 1) {

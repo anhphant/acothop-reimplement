@@ -1021,7 +1021,20 @@ Packing pack(const int* tour, int tourLen) {
     return res;
 }
 
+#ifdef SHADOW_VERIFY
+struct ShadowVerify {
+    long long ants = 0, step_checks = 0, step_mismatch = 0, wp_mismatch = 0, t_mismatch = 0,
+              rend_mismatch = 0, check_mismatch = 0, feas_mismatch = 0, cap_invalid = 0;
+} g_shv;
+#endif
 void fp_report() {
+#ifdef SHADOW_VERIFY
+    printf("[sh] verify: ants=%lld | mid-construction checks=%lld mismatch=%lld | end: W/P mismatch=%lld "
+           "t mismatch=%lld r_end mismatch=%lld | vs allitems_check: value mismatch=%lld feasibility mismatch=%lld | "
+           "capacity-invalid shadows=%lld\n",
+           g_shv.ants, g_shv.step_checks, g_shv.step_mismatch, g_shv.wp_mismatch, g_shv.t_mismatch,
+           g_shv.rend_mismatch, g_shv.check_mismatch, g_shv.feas_mismatch, g_shv.cap_invalid);
+#endif
 #ifdef NO_FASTPATH
     printf("[fp] mode=OFF (baseline: pack_full only)\n");
 #elif defined(FP_VERIFY)

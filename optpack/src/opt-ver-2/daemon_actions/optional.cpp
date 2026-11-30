@@ -115,6 +115,35 @@ public:
                 sp_shift_clock(sp_now() - o0);
             }
 #endif
+#ifdef SHADOW_VERIFY
+            // shadow at the end of construction vs the fast-path check on the same
+            // (pre-LS) tour; full all-items time without early exit
+            auto all_time = [](const int* s, int n, long long& W, long long& P) {
+                int pv = 0; long w = 0; double t = 0.0; W = 0; P = 0;
+                for (int i = 0; i < n; ++i) {
+                    int c = s[i];
+                    if (cityW[c] == 0 && i + 1 != n) continue;
+                    if (W <= capacity) t += distance(pv, c) / (maxSpeed - nu * w);
+                    W += cityW[c]; P += cityP[c]; w = (long)W; pv = c;
+                }
+                return t;
+            };
+            long long shW0, shP0;
+            const double sh_t0 = all_time(ant.state.sequence, ant.state.sequenceSize, shW0, shP0);
+            {
+                long long cW, cP; double ct;
+                int rc = allitems_check(ant.state.sequence, ant.state.sequenceSize, cW, cP, ct);
+                const bool ended = ant.state.sequence[ant.state.sequenceSize - 1] == nCities - 1;
+                g_shv.ants++;
+                g_shv.step_checks += ant.shv_checks; g_shv.step_mismatch += ant.shv_mismatch;
+                if (ant.sh_q != shW0 || ant.sh_P != shP0) g_shv.wp_mismatch++;
+                if (ant.sh_cap_ok && ant.sh_t != sh_t0) g_shv.t_mismatch++;
+                if (ant.sh_cap_ok && ended && ant.sh_r_end != sh_t0 / maxTime) g_shv.rend_mismatch++;
+                if (rc == 0 && (ct != ant.sh_t || cW != ant.sh_q || cP != ant.sh_P)) g_shv.check_mismatch++;
+                if ((rc == 0) != (ant.sh_cap_ok && !(ant.sh_t - 1e-9 > maxTime))) g_shv.feas_mismatch++;
+                if (!ant.sh_cap_ok) g_shv.cap_invalid++;
+            }
+#endif
             if (params.local_search_flag > 0) {
 #ifdef STAT_PROF
                 const PackStat pk_b = pk;
@@ -125,6 +154,17 @@ public:
                 ls_time += chrono::duration_cast<chrono::microseconds>(t4 - t3).count();
                 double post_ls_cost = ant.state.solution_cost();
                 auto t5 = chrono::high_resolution_clock::now();
+#ifdef SHADOW_VERIFY
+                {   // calibration: r at construction end vs all-items t/T after 2-opt
+                    long long W1, P1;
+                    const double t1_ = all_time(ant.state.sequence, ant.state.sequenceSize, W1, P1);
+                    long long L0 = ant.sh_L, L1 = 0;
+                    for (int i = 0; i + 1 < ant.state.sequenceSize; ++i) L1 += distance(ant.state.sequence[i], ant.state.sequence[i + 1]);
+                    fprintf(stderr, "[sh] it=%d a=%d n=%d r0=%.9f r1=%.9f L0=%lld L1=%lld P=%lld W=%lld profit=%.0f gb=%.0f\n",
+                            iteration, a, ant.state.sequenceSize, ant.sh_r_end, t1_ / maxTime, L0, L1,
+                            ant.sh_P, ant.sh_q, post_ls_cost, has_best_solution ? best_cost : -1.0);
+                }
+#endif
 #ifdef TOPK_PROBE
                 {
                     auto tour_len = [](const int* s, int n) {
