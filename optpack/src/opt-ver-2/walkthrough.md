@@ -19,9 +19,9 @@ Chi tiết thuật toán và số liệu nằm trong `optpack/docs/paper_nckh.md
 | `fe71014`, `4bbb445` | `-DSTAT_PROF`: phân rã runtime và counter cho từng ant (§4.6) | Không | Phát hiện elite có t_all/T ≈ 1.00–1.04, còn 67 % ant nằm ngoài vùng này |
 | `7fa99be` | All-items fast path trong `pack()` (§4.7) | **Không** (giống từng byte) | pack −24 %, loop −16 %, +20 % generation |
 | `dd50d66` | Shadow state lấy toàn bộ items, cập nhật O(1) trong construction (§4.8) | Không | 0 sai khác trên 213 063 lần kiểm tra |
-| `ec2da90` | Chính sách kết thúc route RWT-L/U/LU (§4.9) | **Có** (khi bật) | 900 s: LU(1.00, 1.10) đạt **695 227 313 (+0.30 %)** so với 693 127 930. **Mới chạy 1 seed** |
+| `ec2da90` | Chính sách kết thúc route RWT-L/U/LU (§4.9) | **Có** (khi bật) | 900 s, 10 seed ghép cặp, LU(1.00, 1.10): pla85900 thắng 8/10, **+0.215 %, Wilcoxon p = 0.014**; pla33810 thắng 8/10, +0.145 %, p = 0.084 (một phía 0.042) |
 
-Khi không truyền flag `--rwt-*`, bản hiện tại cho kết quả giống hệt `7fa99be` (cùng md5 của `.sol` sau 60 generation). Báo cáo chi tiết nằm ở `optpack/results/optv2_fastpath_pla85900/`, `optv2_rwt_shadow/`, `optv2_rwt_pilot/` (file `REPORT.md`). Hướng tiếp theo xem trong `optpack/docs/next_improvement.md`.
+Khi không truyền flag `--rwt-*`, bản hiện tại cho kết quả giống hệt `7fa99be` (cùng md5 của `.sol` sau 60 generation). Báo cáo chi tiết nằm ở `optpack/results/optv2_fastpath_pla85900/`, `optv2_rwt_shadow/`, `optv2_rwt_pilot/` (file `REPORT.md`). Phần kiểm chứng trên server SSH (tương đương trên 3 bộ seed/instance mới; 10 seed × 2 instance cho RWT; 40/40 lời giải feasible theo `thop_check.py`) nằm ở `optpack/results/optv2_verify/REPORT.md`. Hướng tiếp theo xem trong `optpack/docs/next_improvement.md`.
 
 ---
 
@@ -233,8 +233,9 @@ Sort nhanh hơn ×2.7–2.9. Trong 900 s trên pla33810, số generation tăng +
 - **Nhận xét:**
   - Khoảng 94 % ant dừng ở chặn trên, nên **b là tham số quyết định**.
   - Số generation giảm 36–45 %, vì fast path chỉ còn hit 22–27 %. `pack_full` giờ là bottleneck.
+- **Kiểm chứng 10 seed** (`results/optv2_verify/`): pla85900 +0.215 % (8/10, p = 0.014); pla33810 +0.145 % (8/10, p = 0.084).
 - **Chưa làm:**
-  - chạy nhiều seed và nhiều instance;
+  - instance unc/usw và instance capacity-binding;
   - thử b = 1.05;
   - tăng tốc `pack_full` (next_improvement.md §3).
 
