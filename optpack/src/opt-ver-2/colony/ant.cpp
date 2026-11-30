@@ -17,6 +17,16 @@ struct Ant {
 
     State state;
     Memory memory;
+#ifdef STAT_PROF
+    // construction trace (measurement only; no effect on choices or RNG)
+    // path of a selection: 0 start, 1 kNN roulette, 2 ESACO tier-2 roulette,
+    // 3 kNN argmax (rounding case), 4 global best_next (all kNN visited)
+    int cs_path = 0, cs_rank = -1, cs_free = -1;
+    double cs_prob = -1;
+    int cs_cnt[5] = {0, 0, 0, 0, 0};
+    int ce_path = -1, ce_rank = -1, ce_free = -1, ce_step = -1;
+    double ce_prob = -1;
+#endif
 
     /*------------------------------------------------------------*/
 
@@ -24,6 +34,11 @@ struct Ant {
         state.sequenceSize = 0;
         memory.reset(numberOfComponents);
         memory.visit(nCities);   // dummy node (id == nCities) is never a candidate
+#ifdef STAT_PROF
+        cs_path = 0; cs_rank = -1; cs_free = -1; cs_prob = -1;
+        for (int k = 0; k < 5; ++k) cs_cnt[k] = 0;
+        ce_path = ce_rank = ce_free = ce_step = -1; ce_prob = -1;
+#endif
     }
 
     bool termination_condition() const {
@@ -37,6 +52,14 @@ struct Ant {
     void visit_component(const Component& component) {
         state.sequence[state.sequenceSize++] = component.id;
         memory.visit(component.id);
+#ifdef STAT_PROF
+        cs_cnt[cs_path]++;
+        if (component.id == nCities - 1) {
+            ce_path = cs_path; ce_rank = cs_rank; ce_free = cs_free; ce_prob = cs_prob;
+            ce_step = state.sequenceSize;
+        }
+        cs_rank = -1; cs_free = -1; cs_prob = -1;
+#endif
     }
 
     double transition_score(const Component& from, const Component& to) const {
@@ -60,6 +83,9 @@ struct Ant {
             fprintf(stderr, "NEXT_VERIFY mismatch i=%d fast=%d ref=%d\n", current.id, next_city, ref);
             abort();
         }
+#endif
+#ifdef STAT_PROF
+        cs_path = 4;
 #endif
         visit_component(componentList[next_city]);
     }
@@ -101,8 +127,12 @@ struct Ant {
         }
         if (next_city == nCities + 1)
             choose_best_next();
-        else
+        else {
+#ifdef STAT_PROF
+            cs_path = 3;
+#endif
             visit_component(componentList[next_city]);
+        }
     }
 
     /*------------------------------------------------------------*/
@@ -118,6 +148,9 @@ struct Ant {
 
         // Start node
         if (state.sequenceSize == 0) {
+#ifdef STAT_PROF
+            cs_path = 0;
+#endif
             visit_component(componentList[0]);
             return;
         }
@@ -167,6 +200,9 @@ struct Ant {
                     double ps = prob_ptr[idx];
                     while (idx < cnt - 1 && ps <= rnd2) { idx++; ps += prob_ptr[idx]; }
                     esaco3_tier2++;
+#ifdef STAT_PROF
+                    cs_path = 2; cs_rank = idx; cs_free = cnt; cs_prob = prob_ptr[idx] / sum2;
+#endif
                     visit_component(componentList[city2[idx]]);
                     return;
                 }
@@ -190,6 +226,10 @@ struct Ant {
             return;
         }
         int help = knn[current.id][i];
+#ifdef STAT_PROF
+        cs_path = 1; cs_rank = i; cs_prob = prob_ptr[i] / sum_prob; cs_free = 0;
+        for (int k = 0; k < NN_ANTS; ++k) if (!memory.visited(knn[current.id][k])) cs_free++;
+#endif
         visit_component(componentList[help]);
     }
 

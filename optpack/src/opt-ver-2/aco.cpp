@@ -35,6 +35,9 @@ struct State {
 
     double solution_cost() {
         packing = pack(sequence, sequenceSize);
+#ifdef STAT_PROF
+        pk.c_copy += pk_tsc() - g_pk_end_tsc;
+#endif
         return packing.totalProfit;
     }
     void restart() {

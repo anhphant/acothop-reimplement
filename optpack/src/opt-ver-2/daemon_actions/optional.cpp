@@ -106,14 +106,19 @@ public:
                     // shadow pre-LS pack: RNG saved/restored, not counted, not timed
                     static Packing shadow;
                     long saved_seed = seed;
+                    PackStat pk_save = pk;   // shadow call is excluded from the pack() profile
                     shadow = pack(ant.state.sequence, ant.state.sequenceSize);
                     seed = saved_seed; --g_pack_calls;
+                    pk = pk_save;
                     st_pre = (double)shadow.totalProfit;
                 }
                 sp_shift_clock(sp_now() - o0);
             }
 #endif
             if (params.local_search_flag > 0) {
+#ifdef STAT_PROF
+                const PackStat pk_b = pk;
+#endif
                 auto t3 = chrono::high_resolution_clock::now();
                 ls_run(ant.state, params.local_search_flag);
                 auto t4 = chrono::high_resolution_clock::now();
@@ -157,7 +162,12 @@ public:
 #ifdef STAT_PROF
                 {
                     sp.t_ls += chrono::duration<double>(t4 - t3).count();
-                    sp.t_postpack += chrono::duration<double>(t5 - t4).count();
+                    // timer reads inside pack(): estimated cost is removed from the pack time
+                    // and from the budget clock (reported separately as tsc overhead)
+                    double tsc_ovh = (double)(pk.tsc_reads - pk_b.tsc_reads) * g_tsc_read_cost;
+                    sp.t_postpack += chrono::duration<double>(t5 - t4).count() - tsc_ovh;
+                    sp.t_tsc_overhead += tsc_ovh;
+                    start_time += chrono::duration_cast<chrono::steady_clock::duration>(chrono::duration<double>(tsc_ovh));
                     double o0 = sp_now();
                     const State& S = ant.state;          // the tour/packing actually kept
                     // len1 = 2-opt tour length (all visited cities). Travel time follows the
@@ -196,9 +206,51 @@ public:
                     sp.min_tT = min(sp.min_tT, tT); sp.max_tT = max(sp.max_tT, tT);
                     if (tT >= 0.999) sp.time_binding++;
                     if (wcap >= 0.999) sp.cap_binding++;
-                    fprintf(stderr, "[ant] it=%d a=%d exch=%lld len0=%.0f len1=%.0f n=%d st=%d pre=%.0f post=%.0f kept=%.0f rev=%d wcap=%.6f tT=%.9f\n",
+                    // ---- packing availability: every item on the tour's cities ----
+                    // tfull = ThOP travel time if ALL available items were picked (same
+                    // evaluation as tt above: start -> cities with items -> end).
+                    long avw = 0; double avp = 0, tfull = 0; int avn = 0, seln = 0;
+                    {
+                        long Wf = 0; int pv = S.sequence[0];
+                        for (int i = 0; i < S.sequenceSize; ++i) {
+                            int c = S.sequence[i]; long wc = 0;
+                            for (int k = cityItemStart[c]; k < cityItemStart[c + 1]; ++k) {
+                                int it = itemsByCity[k];
+                                wc += items[it].weight; avp += items[it].profit; ++avn;
+                                if (S.packing.picked[it]) ++seln;
+                            }
+                            bool last = (i + 1 == S.sequenceSize);
+                            if (i > 0 && (wc || last)) {
+                                double sp_ = maxSpeed - nu * Wf;
+                                tfull += (sp_ > 0 ? distance(pv, c) / sp_ : INF);
+                                pv = c;
+                            }
+                            Wf += wc;
+                        }
+                        avw = Wf;
+                    }
+                    bool allfeas = (avw <= capacity) && (tfull <= maxTime);
+                    bool hopeless = has_best_solution && (avp <= best_cost);
+                    const Ant& A_ = ant;
+                    double est0 = st_len0 / maxSpeed / maxTime, est1 = len1 / maxSpeed / maxTime;
+                    sp.allfeas += allfeas; sp.allsel += (seln == avn);
+                    sp.hopeless += hopeless; sp.sum_selratio += avn ? (double)seln / avn : 0.0;
+                    if (A_.ce_path >= 0 && A_.ce_path < 5) sp.end_path[A_.ce_path]++; else sp.end_path[5]++;
+                    if (tT < 0.1) { sp.short_ants++; if (A_.ce_path >= 0 && A_.ce_path < 5) sp.short_end_path[A_.ce_path]++; else sp.short_end_path[5]++; }
+                    long long d_cap = pk.cap_skip - pk_b.cap_skip;
+                    long long d_time = (pk.lb_skip - pk_b.lb_skip) + (pk.lb2_skip - pk_b.lb2_skip)
+                                     + (pk.mindt_skip - pk_b.mindt_skip) + (pk.exact_rej - pk_b.exact_rej);
+                    fprintf(stderr, "[ant] it=%d a=%d exch=%lld len0=%.0f len1=%.0f n=%d st=%d pre=%.0f post=%.0f kept=%.0f rev=%d wcap=%.6f tT=%.9f"
+                            " ce=%d crank=%d cprob=%.6g cfree=%d c1=%d c2=%d c3=%d c4=%d est0=%.6f est1=%.6f"
+                            " avn=%d seln=%d avp=%.0f avw=%ld tfull=%.6f allfeas=%d hopeless=%d gb=%.0f"
+                            " rcap=%lld rtime=%lld pk_ms=%.3f ls_ms=%.3f\n",
                             iteration, a, g_ls_last_exch, st_len0, len1, S.sequenceSize, stations,
-                            st_pre, post_ls_cost, cost, (int)reverted, wcap, tT);
+                            st_pre, post_ls_cost, cost, (int)reverted, wcap, tT,
+                            A_.ce_path, A_.ce_rank, A_.ce_prob, A_.ce_free, A_.cs_cnt[1], A_.cs_cnt[2], A_.cs_cnt[3], A_.cs_cnt[4],
+                            est0, est1, avn, seln, avp, avw, tfull / maxTime, (int)allfeas, (int)hopeless,
+                            has_best_solution ? best_cost : -1.0, d_cap, d_time,
+                            1000 * (chrono::duration<double>(t5 - t4).count() - tsc_ovh),
+                            1000 * chrono::duration<double>(t4 - t3).count());
                     sp_shift_clock(sp_now() - o0);
                 }
 #endif

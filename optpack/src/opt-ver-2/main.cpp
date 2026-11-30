@@ -181,6 +181,10 @@ int main(int argc, char* argv[]) {
     Pheromone.compute_heuristic();
     log_debug("main: heuristic precomputed");
 
+#ifdef STAT_PROF
+    pk_calibrate();
+    pk = PackStat{};   // profile only the main loop (drop the ACOinit pack)
+#endif
     start_time = chrono::steady_clock::now();
 
     // Initial total information (matches realbench init_try: compute_total_information).
@@ -260,6 +264,58 @@ int main(int argc, char* argv[]) {
         printf("[stat] cities_avg=%.1f / %ld stations_avg=%.1f\n", sp.sum_cities / A, nCities, sp.sum_stations / A);
         printf("[stat] W/C avg=%.4f min=%.4f max=%.4f (>=0.999: %lld)\n", sp.sum_wcap / A, sp.min_wcap, sp.max_wcap, sp.cap_binding);
         printf("[stat] t/T avg=%.6f min=%.6f max=%.6f (>=0.999: %lld)\n", sp.sum_tT / A, sp.min_tT, sp.max_tT, sp.time_binding);
+        // ---- round 2 ----
+        const char* pn[6] = {"start", "knn_roulette", "esaco_tier2", "knn_argmax", "global_best_next", "no_end(all/sentinel)"};
+        printf("[stat2] construction end path (all ants / ants with t/T<0.1 = %lld):\n", sp.short_ants);
+        for (int k = 0; k < 6; ++k)
+            printf("[stat2]   %-22s %8lld %6.2f %% | %8lld\n", pn[k], sp.end_path[k], 100 * sp.end_path[k] / A, sp.short_end_path[k]);
+        printf("[stat2] pack: all_items_feasible=%lld (%.2f %%) all_selected=%lld (%.2f %%) sel/avail avg=%.4f avail_profit<=global_best=%lld (%.2f %%)\n",
+               sp.allfeas, 100 * sp.allfeas / A, sp.allsel, 100 * sp.allsel / A, sp.sum_selratio / A, sp.hopeless, 100 * sp.hopeless / A);
+        double hz = pk_hz();
+        auto S_ = [&](unsigned long long c) { return (double)c / hz; };
+        double tot = S_(pk.c_total);
+        auto prow = [&](const char* n, unsigned long long c, long long calls) {
+            printf("[pack] %-30s %9.2f s %6.2f %% of pack  calls=%lld\n", n, S_(c), 100 * S_(c) / tot, calls);
+        };
+        printf("[pack] pack() calls=%lld attempts(ptries)=%lld  tsc=%.3f GHz  timer reads=%lld (est. cost %.2f s, %.1f ns/read)\n",
+               pk.calls, pk.attempts, hz / 1e9, pk.tsc_reads, pk.tsc_reads * g_tsc_read_cost, 1e9 * g_tsc_read_cost);
+        prow("total (inside pack)", pk.c_total, pk.calls);
+        prow("memset result picked[]", pk.c_memset, pk.calls);
+        prow("item collection", pk.c_collect, pk.calls);
+        prow("log d_end (score prep)", pk.c_logd, pk.calls);
+        prow("RNG theta/delta/gamma", pk.c_rng, pk.attempts);
+        prow("scoring", pk.c_score, pk.attempts);
+        prow("sorting (radix)", pk.c_sort, pk.attempts);
+        prow("greedy (whole)", pk.c_greedy, pk.attempts);
+        prow("  tt eval: exact sweep", pk.c_exact, pk.exact_n);
+        prow("  tt eval: recompute", pk.c_recomp, pk.recomp_n);
+        prow("  tt eval: rebuild A", pk.c_rebuild, pk.rebuild_n);
+        unsigned long long rest = pk.c_greedy - pk.c_exact - pk.c_recomp - pk.c_rebuild;
+        prow("  bounds/decisions/updates", rest, pk.tried);
+        prow("cleanup+best snapshot", pk.c_cleanup, pk.attempts);
+        prow("finalize result", pk.c_final, pk.calls);
+        printf("[pack] %-30s %9.2f s (outside pack(): by-value return + copy-assign of Packing, %zu bytes)  calls=%lld\n",
+               "result copy", S_(pk.c_copy), sizeof(Packing), pk.calls);
+        printf("[pack] PackIterative: 0 calls, BitFlip: 0 calls (not implemented in opt-ver-2 pack(); ptries=%d greedy only)\n", packParams.ptries);
+        printf("[pack] heap allocation inside pack(): none (all buffers static); local Packing on stack\n");
+        printf("[pack] items avail=%lld tried=%lld cap_skip=%lld | time rejects: lb=%lld lb2=%lld mindt=%lld exact_rej=%lld | accepted=%lld (fast=%lld exact_acc=%lld)\n",
+               pk.items_avail, pk.tried, pk.cap_skip, pk.lb_skip, pk.lb2_skip, pk.mindt_skip, pk.exact_rej, pk.accepted, pk.fast, pk.exact_acc);
+        printf("[pack] exact sweeps=%lld (avg len %.1f) recompute=%lld (avg len %.1f) rebuildA=%lld (avg len %.1f) sds queries=%lld\n",
+               pk.exact_n, pk.exact_n ? (double)pk.exact_len / pk.exact_n : 0.0, pk.recomp_n, pk.recomp_n ? (double)pk.recomp_len / pk.recomp_n : 0.0,
+               pk.rebuild_n, pk.rebuild_n ? (double)pk.rebuild_len / pk.rebuild_n : 0.0, pk.sds_n);
+        {
+            const char* cn[8] = {"cap_skip", "lb_skip (time bound)", "lb2_skip (SDS bound)", "mindt_skip",
+                                 "fast accept, new station", "fast accept, old station", "exact sweep", "other"};
+            double sdt = 0; long long sn = 0;
+            for (int c = 0; c < 8; ++c) { sdt += pk_cls_c[c]; sn += pk_cls_n[c]; }
+            printf("[item] greedy loop, sampled 1/64 items (n=%lld): share of loop time, ns/item, %% with SDS query, %% with recompute/rebuild\n", sn);
+            for (int c = 0; c < 8; ++c)
+                if (pk_cls_n[c])
+                    printf("[item]   %-26s items=%5.1f %%  time=%5.1f %%  %7.1f ns/item  sds=%5.1f %%  rec=%5.1f %%\n", cn[c],
+                           100.0 * pk_cls_n[c] / sn, 100.0 * pk_cls_c[c] / sdt, 1e9 * S_(pk_cls_c[c]) / pk_cls_n[c],
+                           100.0 * pk_cls_sds[c] / pk_cls_n[c], 100.0 * pk_cls_rec[c] / pk_cls_n[c]);
+        }
+        printf("[ovh] measurement excluded from clock: shadow-pack+per-ant eval=%.2f s, pack timer reads=%.2f s\n", sp.t_overhead, sp.t_tsc_overhead);
     }
 #endif
 #ifdef PACK_PROF

@@ -187,13 +187,24 @@ static inline double pp_now() { return chrono::duration<double>(chrono::steady_c
 #else
 #define PP(x) ((void)0)
 #endif
+#ifdef STAT_PROF
+#define PK_INC(f) (++pk.f)
+#else
+#define PK_INC(f) ((void)0)
+#endif
 Packing pack(const int* tour, int tourLen) {
     ++g_pack_calls;
 #ifdef PACK_PROF
     double pt0 = pp_now();
 #endif
+#ifdef STAT_PROF
+    const unsigned long long k0 = pk_tsc(); pk.calls++;
+#endif
     Packing best;
     memset(best.picked, 0, nItems);
+#ifdef STAT_PROF
+    const unsigned long long k1 = pk_tsc(); pk.c_memset += k1 - k0;
+#endif
 
     int dest_node = tour[tourLen - 1];
     for (int i = 0; i < tourLen; ++i) {
@@ -219,6 +230,10 @@ Packing pack(const int* tour, int tourLen) {
             tour_items[tour_items_count++] = j;
         }
     }
+#ifdef STAT_PROF
+    const unsigned long long k2 = pk_tsc(); pk.c_collect += k2 - k1;
+    pk.items_avail += tour_items_count; g_pk_last_avail = tour_items_count; g_pk_last_sel = 0;
+#endif
 
     // log(d_end) is constant for the whole pack() call (tour fixed here).
     if (useLogScore)
@@ -226,6 +241,9 @@ Packing pack(const int* tour, int tourLen) {
             int u = tour[i];
             log_d_end[u] = log(max(end_dist - distance_accumulated[u], 1e-12));
         }
+#ifdef STAT_PROF
+    const unsigned long long k3 = pk_tsc(); pk.c_logd += k3 - k2;
+#endif
 
 #ifdef PACK_PROF
     pp.t_prep += pp_now() - pt0;
@@ -238,12 +256,18 @@ Packing pack(const int* tour, int tourLen) {
     const double inv_vmax_sq = nu / (maxSpeed * maxSpeed);
 
     for (int attempt = 0; attempt < packParams.ptries; attempt++) {
+#ifdef STAT_PROF
+        const unsigned long long ka0 = pk_tsc(); pk.attempts++;
+#endif
         // random θ δ γ (identical RNG sequence)
         double theta = ran01(&seed);
         double delta = ran01(&seed);
         double gamma = ran01(&seed);
 #ifdef PACK_PROF
         double pt1 = pp_now();
+#endif
+#ifdef STAT_PROF
+        const unsigned long long ka = pk_tsc(); pk.c_rng += ka - ka0;
 #endif
         double sum = theta + delta + gamma;
         theta /= sum; delta /= sum; gamma /= sum;
@@ -276,10 +300,16 @@ Packing pack(const int* tour, int tourLen) {
 #ifdef PACK_PROF
         double pt2 = pp_now();
 #endif
+#ifdef STAT_PROF
+        const unsigned long long kb = pk_tsc(); pk.c_score += kb - ka;
+#endif
 #if defined(OLD_SORT) || defined(STD_SORT_IDX)
         sort(item_scores, item_scores + valid_items_count);
 #else
         radix_sort_scores(item_scores, valid_items_count);
+#endif
+#ifdef STAT_PROF
+        const unsigned long long kc = pk_tsc(); pk.c_sort += kc - kb;
 #endif
 #ifdef PACK_PROF
         double pt3 = pp_now();
@@ -346,6 +376,9 @@ Packing pack(const int* tour, int tourLen) {
         long dW = 0;
         auto rebuildA = [&]() {             // O(L); only called when the state is exact
             PP(pp.rebuilds++);
+#ifdef STAT_PROF
+            const unsigned long long r0 = pk_tsc(); pk.rebuild_n++;
+#endif
             for (int i = 1; i <= L; ++i) fA[i] = 0.0;
             long wsf = 0; A_total = 0;
             for (int q = st_head; q >= 0; q = st_next[q]) {
@@ -356,16 +389,22 @@ Packing pack(const int* tour, int tourLen) {
             }
             for (int i = 1; i <= L; ++i) { int jj = i + (i & -i); if (jj <= L) fA[jj] += fA[i]; }
             s_end = maxSpeed - nu * wsf; dW = 0;
+#ifdef STAT_PROF
+            pk.rebuild_len += L; pk.c_rebuild += pk_tsc() - r0;
+#endif
         };
         rebuildA();
 #endif
 
         auto recompute = [&]() {
+#ifdef STAT_PROF
+            const unsigned long long r0 = pk_tsc(); pk.recomp_n++;
+#endif
             int d = dirty, pv = st_prev[d];
             double t = (pv < 0) ? 0.0 : ptime_at[pv];
             long wsf = (pv < 0) ? 0 : pweight_at[pv];
             for (int q = d; q >= 0; q = st_next[q]) {
-                PP(pp.recomp_len++);
+                PP(pp.recomp_len++); PK_INC(recomp_len);
                 double speed = maxSpeed - nu * wsf;
                 t += segd_at[q] / speed;
                 wsf += weight_accumulated[tour[q]];
@@ -375,13 +414,19 @@ Packing pack(const int* tour, int tourLen) {
             current_total_time = t;
             t_ub = t; t_lb = t;
             dirty = INT_MAX;
+#ifdef STAT_PROF
+            pk.c_recomp += pk_tsc() - r0;
+#endif
         };
 
         for (int k = 0; k < valid_items_count; ++k) {
+#ifdef STAT_PROF
+            pk_sample_tick(k);
+#endif
             int j = item_scores[k].idx;
             long w = items[j].weight;
-            if (total_weight + w > capacity) { PP(pp.cap_skip++); continue; }
-            PP(pp.tried++);
+            if (total_weight + w > capacity) { PP(pp.cap_skip++); PK_INC(cap_skip); continue; }
+            PP(pp.tried++); PK_INC(tried);
 
             int node = cityIdToNodeIdx[items[j].city];
             int p = tour_pos[node];
@@ -404,13 +449,14 @@ Packing pack(const int* tour, int tourLen) {
             // tight lower bound: speed on/after the node is at most s1 (true weight before the change)
             double s1 = maxSpeed - nu * (double)(is_new_station ? fw_pre(p - 1) : fw_pre(p));
             double dlb = geom_detour / s1 + nu * (double)w * (double)d_after / (s1 * s1);
-            if (t_lb + dlb > maxTime + EPSILON) { PP(pp.lb_skip++); continue; }   // exact sweep would reject too
+            if (t_lb + dlb > maxTime + EPSILON) { PP(pp.lb_skip++); PK_INC(lb_skip); continue; }   // exact sweep would reject too
             double smin = maxSpeed - nu * (double)(total_weight + w);
             double dub = geom_detour / smin + nu * (double)w * (double)d_after / (smin * smin);
 #ifndef NO_SDS
             const double dub_old = dub;
             double dlb2 = 0, dub2 = 0;
             auto sds = [&]() {
+                PK_INC(sds_n);
                 double Awt;
                 if (is_new_station) {
                     double sn = spd_at[next_pos];
@@ -434,7 +480,7 @@ Packing pack(const int* tour, int tourLen) {
             // only pay for the Fenwick query when the cheap bounds cannot decide
             if (t_ub + dub_old > SAFE) {
                 sds();
-                if (t_lb + dlb2 > REJ) { PP(pp.lb2_skip++); continue; }
+                if (t_lb + dlb2 > REJ) { PP(pp.lb2_skip++); PK_INC(lb2_skip); continue; }
                 dub = min(dub_old, dub2); dlb = max(dlb, dlb2);
             }
 #endif
@@ -448,12 +494,12 @@ Packing pack(const int* tour, int tourLen) {
                     // A stays valid while stale (dW counts every weight since its build),
                     // it is just looser: rebuild it only if the stale one cannot decide.
                     sds();
-                    if (t_lb + dlb2 > REJ) { PP(pp.lb2_skip++); continue; }
+                    if (t_lb + dlb2 > REJ) { PP(pp.lb2_skip++); PK_INC(lb2_skip); continue; }
                     dub = min(dub_old, dub2); dlb = max(dlb, dlb2);
                     if (t_ub + dub > SAFE && dW > 0) {
                         rebuildA();
                         sds();
-                        if (t_lb + dlb2 > REJ) { PP(pp.lb2_skip++); continue; }
+                        if (t_lb + dlb2 > REJ) { PP(pp.lb2_skip++); PK_INC(lb2_skip); continue; }
                         dub = min(dub_old, dub2); dlb = max(dlb, dlb2);
                     }
 #endif
@@ -464,12 +510,12 @@ Packing pack(const int* tour, int tourLen) {
                 // exact path: original lower-bound prune, then suffix sweep
                 double slack = maxTime - current_total_time;
                 double min_dt = geom_detour * inv_vmax + (w * dist_to_dest[node]) * inv_vmax_sq;
-                if (min_dt > slack + EPSILON) continue;
+                if (min_dt > slack + EPSILON) { PK_INC(mindt_skip); continue; }
                 if (g_pack_approx) continue;
             }
 
             if (is_new_station) {               // O(1) link instead of an O(k) shift
-                PP(pp.newst++);
+                PP(pp.newst++); PK_INC(newst);
                 st_prev[p] = prev_pos; st_next[p] = next_pos;
                 st_prev[next_pos] = p;
                 if (prev_pos < 0) st_head = p; else st_next[prev_pos] = p;
@@ -481,11 +527,14 @@ Packing pack(const int* tour, int tourLen) {
 
             bool accept = true;
             if (fast) {
-                PP(pp.fast++);
+                PP(pp.fast++); PK_INC(fast);
                 t_ub += dub; t_lb += dlb;
                 // ptime/pweight from this station on are now stale
                 if (p < dirty) dirty = p;
             } else {
+#ifdef STAT_PROF
+                const unsigned long long x0 = pk_tsc(); pk.exact_n++;
+#endif
                 // exact suffix sweep (same arithmetic as the rank version)
                 double t_time; long weight_so_far; int start_q;
                 if (is_new_station) {
@@ -502,7 +551,7 @@ Packing pack(const int* tour, int tourLen) {
                 long long len0 = pp.exact_len;
 #endif
                 for (int q = start_q; q >= 0; q = st_next[q]) {
-                    PP(pp.exact_len++);
+                    PP(pp.exact_len++); PK_INC(exact_len);
                     double speed = maxSpeed - nu * weight_so_far;
                     t_time += segd_at[q] / speed;
                     if (t_time - EPSILON > maxTime) { accept = false; break; }
@@ -529,10 +578,15 @@ Packing pack(const int* tour, int tourLen) {
                         pweight_at[q] = temp_pweight_at[q];
                     }
                 }
+#ifdef STAT_PROF
+                if (accept) pk.exact_acc++; else pk.exact_rej++;
+                pk.c_exact += pk_tsc() - x0;
+#endif
             }
 
             if (accept) PP(pp.accepted++); else PP(pp.rejected++);
             if (accept) {
+                PK_INC(accepted);
                 total_profit += items[j].profit;
                 total_weight += w;
                 tmp_packing[j] = true;
@@ -568,6 +622,10 @@ Packing pack(const int* tour, int tourLen) {
         pp.t_greedy += pp_now() - pt3;
         for (int q = st_head; q >= 0; q = st_next[q]) pp.stations++;
 #endif
+#ifdef STAT_PROF
+        pk_sample_tick(-1);
+        const unsigned long long kd = pk_tsc(); pk.c_greedy += kd - kc;
+#endif
         // clear Fenwicks (sparse)
         for (int q = st_head; q >= 0; q = st_next[q]) {
             fen_add(q, -(long long)segd_at[q]);
@@ -589,6 +647,9 @@ Packing pack(const int* tour, int tourLen) {
         for (int q = st_head; q >= 0; q = st_next[q]) {
             weight_accumulated[tour[q]] = 0;
         }
+#ifdef STAT_PROF
+        pk.c_cleanup += pk_tsc() - kd;
+#endif
 #else  // PACK_RANK: original compact-rank implementation (reference)
         // Active stations tracking
         int num_active = 1;
@@ -780,11 +841,18 @@ Packing pack(const int* tour, int tourLen) {
 #endif
     }
 
+#ifdef STAT_PROF
+    const unsigned long long kl = pk_tsc();
+#endif
     // Reset in_tour
     for (int i = 0; i < tourLen; ++i) in_tour[tour[i]] = false;
 
     best.totalProfit = best_profit;
     for (int p = 0; p < best_picked_cnt; ++p) best.picked[best_picked_idx[p]] = true;
     best.totalWeight = best_total_weight;
+#ifdef STAT_PROF
+    g_pk_last_sel = best_picked_cnt;
+    g_pk_end_tsc = pk_tsc(); pk.c_final += g_pk_end_tsc - kl; pk.c_total += g_pk_end_tsc - k0;
+#endif
     return best;
 }
