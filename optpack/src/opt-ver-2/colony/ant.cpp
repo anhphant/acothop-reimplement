@@ -44,6 +44,7 @@ struct Ant {
     double r_close() const {
         const int e = nCities - 1;
         const int last = state.sequence[state.sequenceSize - 1];
+        if (!sh_cap_ok && g_rwt_capped) return (sh_t + distance(sh_prev, e) / (maxSpeed - nu * (long)capacity)) / maxTime;
         if (!sh_cap_ok) return (double)(sh_L + distance(last, e)) / maxSpeed / maxTime;
         return (sh_t + distance(sh_prev, e) / (maxSpeed - nu * (long)sh_q)) / maxTime;
     }
@@ -88,9 +89,10 @@ struct Ant {
                 if (u == e) sh_r_end = r_close();
                 sh_L += distance(state.sequence[state.sequenceSize - 1], u);
             }
-            if (cityW[u] != 0 || u == e) {
+            if (shW[u] != 0 || u == e) {
                 if (sh_cap_ok) sh_t += distance(sh_prev, u) / (maxSpeed - nu * (long)sh_q);
-                sh_q += cityW[u]; sh_P += cityP[u];
+                else if (g_rwt_capped) sh_t += distance(sh_prev, u) / (maxSpeed - nu * (long)capacity);
+                sh_q += shW[u]; sh_P += shP[u];
                 if (sh_q > capacity) sh_cap_ok = false;
                 sh_prev = u;
             }
@@ -229,7 +231,7 @@ struct Ant {
         // Lower bound: mask the destination through its visited flag, which removes it
         // from all four selection paths (kNN roulette, tier-2, kNN argmax, best_next).
         // Upper bound / capacity: append the destination now, without an RNG draw.
-        if (params.rwt_a > 0 || params.rwt_b > 0 || params.rwt_cap) {
+        if (params.rwt_a > 0 || g_rwt_b_eff > 0 || params.rwt_cap) {
             const int e = nCities - 1;
             if (!sh_cap_ok && params.rwt_cap) {
                 memory.visited_components[e] = false;
@@ -238,7 +240,7 @@ struct Ant {
                 return;
             }
             const double r = r_close();
-            if (params.rwt_b > 0 && r >= params.rwt_b) {
+            if (g_rwt_b_eff > 0 && r >= g_rwt_b_eff) {
                 memory.visited_components[e] = false;
                 rwt_stop = 1;
                 visit_component(componentList[e]);

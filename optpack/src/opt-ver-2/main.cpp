@@ -75,6 +75,8 @@ int main(int argc, char* argv[]) {
         else if (a == "--rwt-a")                                 p.rwt_a = stod(v);
         else if (a == "--rwt-b")                                 p.rwt_b = stod(v);
         else if (a == "--rwt-cap")                               p.rwt_cap = stoi(v);
+        else if (a == "--rwt-theta")                             p.rwt_theta = stoi(v);
+        else if (a == "--rwt-adapt")                             p.rwt_adapt = stod(v);
         else if (a == "--tries" || a == "--tours" || a == "--optimum" ||
                  a == "--q0" || a == "--elitistants" || a == "--rasranks" ||
                  a == "--dlb" || a == "--mmas" || a == "--as" || a == "--eas" ||
@@ -159,6 +161,8 @@ int main(int argc, char* argv[]) {
             fprintf(log_report_file, "--rwt-a              %.4f\n", p.rwt_a);
             fprintf(log_report_file, "--rwt-b              %.4f\n", p.rwt_b);
             fprintf(log_report_file, "--rwt-cap            %d\n", p.rwt_cap);
+            fprintf(log_report_file, "--rwt-theta          %d\n", p.rwt_theta);
+            fprintf(log_report_file, "--rwt-adapt          %.4f\n", p.rwt_adapt);
             fprintf(log_report_file, "--dlb                1\n");
             fprintf(log_report_file, "--as                 0\n");
             fprintf(log_report_file, "--eas                0\n");

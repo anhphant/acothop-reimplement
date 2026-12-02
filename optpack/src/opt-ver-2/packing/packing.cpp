@@ -38,6 +38,13 @@ double nu;
 
 // All-items fast path (branch optv2-allitems-fastpath): per-city item totals.
 long long cityW[MAX_CITIES], cityP[MAX_CITIES];
+// Shadow per-city totals used by Ant's RWT shadow state. == cityW/cityP unless --rwt-theta
+// filters them to the items with p/w >= g_rwt_theta (rwt_update_from_best in optional.cpp).
+long long shW[MAX_CITIES], shP[MAX_CITIES];
+double g_rwt_theta = -1.0;     // current ratio threshold (A), -1 = all items
+double g_rwt_b_eff = 0.0;      // effective upper bound on r (0 = off); fixed --rwt-b or adaptive (B)
+long long g_rwt_updates = 0;   // number of incumbent recalibrations
+bool g_rwt_capped = false;     // A/B: past capacity, keep timing with the load capped at capacity (vmin)
 
 void packInit() {
     log_debug("packing: initializing packing structures");
@@ -75,6 +82,9 @@ void packInit() {
         cityW[nodeIdx] += items[k].weight;
         cityP[nodeIdx] += items[k].profit;
     }
+    for (long i = 0; i < nCities; ++i) { shW[i] = cityW[i]; shP[i] = cityP[i]; }
+    g_rwt_capped = params.rwt_theta || params.rwt_adapt > 0;
+    g_rwt_b_eff = params.rwt_adapt > 0 ? 0.0 : params.rwt_b;   // adaptive: off until the first ant incumbent
 
     // --- speed / capacity constants for evaluate() ---
     nu = (maxSpeed - minSpeed) / capacity;   // ν = speed decay per unit weight
@@ -1038,6 +1048,8 @@ void fp_report() {
            params.rwt_a, params.rwt_b, params.rwt_cap, g_rwt.ants, g_rwt.stop[0], g_rwt.stop[1], g_rwt.stop[2],
            g_rwt.stop[3], g_rwt.mask_steps, g_rwt.rbin[0], g_rwt.rbin[1], g_rwt.rbin[2], g_rwt.rbin[3],
            g_rwt.rbin[4], g_rwt.rbin[5], g_rwt.rbin[6]);
+    printf("[rwt-gen] theta=%d adapt=%.3f | final theta*=%.6g b_eff=%.6f updates=%lld\n",
+           params.rwt_theta, params.rwt_adapt, g_rwt_theta, g_rwt_b_eff, g_rwt_updates);
 #ifdef SHADOW_VERIFY
     printf("[sh] verify: ants=%lld | mid-construction checks=%lld mismatch=%lld | end: W/P mismatch=%lld "
            "t mismatch=%lld r_end mismatch=%lld | vs allitems_check: value mismatch=%lld feasibility mismatch=%lld | "

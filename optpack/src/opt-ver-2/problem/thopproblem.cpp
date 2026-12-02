@@ -38,6 +38,9 @@ public:
     double rwt_a = 0.0;      // > 0: mask the destination while r < rwt_a (RWT-L)
     double rwt_b = 0.0;      // > 0: append the destination as soon as r >= rwt_b (RWT-U)
     int rwt_cap = 0;         // 1: append the destination as soon as the all-items load exceeds capacity
+    // Generic RWT (instance-agnostic, calibrated on the incumbent; results/rwt_generic)
+    int rwt_theta = 0;       // A: shadow counts only items with p/w >= theta*, theta* calibrated on the incumbent
+    double rwt_adapt = 0.05; // B (default since 2026-12-02): > 0 -> b = r* (1 + rwt_adapt), r* = construction r_end of the incumbent's ant; 0 = off. Overrides --rwt-b
     string logfile = "";
 } params;
 

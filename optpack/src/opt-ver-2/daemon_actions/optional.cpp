@@ -1,3 +1,41 @@
+// Generic RWT recalibration on a new incumbent (results/rwt_generic).
+// A (--rwt-theta 1): theta* = p/w ratio such that, on the incumbent's tour, the items with
+//   p/w >= theta* weigh as much as what the incumbent actually packed; the shadow then counts
+//   only those items on every route (shW/shP).
+// B (--rwt-adapt d): b_eff = r_end * (1 + d), r_end = shadow r when the incumbent's ant closed
+//   its route during construction (same quantity RWT tests, before LS).
+void rwt_update_from_best(const State& s, double r_end, int iteration) {
+    if (!params.rwt_theta && params.rwt_adapt <= 0) return;
+    if (params.rwt_theta) {
+        static vector<pair<double, long>> v;
+        v.clear();
+        for (int i = 0; i < s.sequenceSize; ++i) {
+            int c = s.sequence[i];
+            if (c >= nCities) continue;
+            for (int k = cityItemStart[c]; k < cityItemStart[c + 1]; ++k) {
+                int it = itemsByCity[k];
+                if (items[it].weight > 0) v.push_back({(double)items[it].profit / items[it].weight, (long)items[it].weight});
+            }
+        }
+        sort(v.begin(), v.end(), [](const pair<double, long>& a, const pair<double, long>& b) { return a.first > b.first; });
+        const long long Wp = s.packing.totalWeight;
+        double th = v.empty() ? 0.0 : v.back().first;   // packs everything -> all items
+        long long acc = 0;
+        for (auto& pr : v) { acc += pr.second; if (acc >= Wp) { th = pr.first; break; } }
+        g_rwt_theta = th;
+        for (long i = 0; i < nCities; ++i) { shW[i] = 0; shP[i] = 0; }
+        for (long k = 0; k < nItems; ++k) {
+            int node = cityIdToNodeIdx[items[k].city];
+            if (node < 0 || items[k].weight <= 0) continue;
+            if ((double)items[k].profit / items[k].weight >= th) { shW[node] += items[k].weight; shP[node] += items[k].profit; }
+        }
+    }
+    if (params.rwt_adapt > 0 && r_end > 0) g_rwt_b_eff = r_end * (1.0 + params.rwt_adapt);
+    g_rwt_updates++;
+    fprintf(stderr, "[rwt-upd] it=%d best=%ld W=%ld theta*=%.6g r_end=%.6f b_eff=%.6f\n", iteration,
+            (long)s.packing.totalProfit, (long)s.packing.totalWeight, g_rwt_theta, r_end, g_rwt_b_eff);
+}
+
 class Optional {
 public:
     State best_solution;                  // best-so-far (global best)
@@ -322,6 +360,7 @@ public:
             best_cost = iter_best_cost;
             best_solution = iter_best_ant->state;
             has_best_solution = true;
+            rwt_update_from_best(best_solution, iter_best_ant->sh_r_end, iteration);
             restart_found_best = iteration;
             log_debug("aco: new best solution found with cost ", (long int)best_cost,
                  " and ", best_solution.sequenceSize, " components");
