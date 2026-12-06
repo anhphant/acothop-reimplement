@@ -67,3 +67,54 @@ Mỗi ô ghi best cuối, trong ngoặc là số generation.
    - Mới có 2 instance, đều thuộc loại bsc và time-binding.
    - Chưa thử unc/usw, chưa thử instance capacity-binding ở 900 s, chưa thử b khác cho pla33810.
    - Mức cải thiện nhỏ về giá trị tuyệt đối (0.1–0.3 %). Tuy vậy, ở giai đoạn này các cải tiến trước đó cũng chỉ ở cỡ này, ví dụ `--prepack 0` đạt +0.12 % với p = 0.31.
+
+---
+
+# Round 2: unc/usw, capacity-binding và quét b (server SSH, 01/12)
+
+- Cùng binary `rwt` và tham số chung như Phase B (`--ants 10 --time 900 --localsearch 1 --prepack 0`), 10 seed ghép cặp, 10 run song song. Script: `remote_run2.py`; phân tích: `python ../../analyze2.py` trong `ssh/out2`.
+- 160/160 run có rc = 0. **160/160 file `.sol` đều `feasible=1`** theo `thop_check.py` (kiểm tra trên server), và profit khớp với `Best objective`.
+
+| Nhóm (instance) | Config | Thắng | Δ trung bình | Δ min / max | Wilcoxon p hai phía | Kiểu dừng route chủ yếu |
+|---|---|---:|---:|---|---:|---|
+| p85 unc_10_03 | LU110 | 0/10 | **−2.49 %** | −2.77 / −2.19 | 0.002 | upper 96 % |
+| p85 usw_10_03 | LU110 | 0/10 | **−0.48 %** | −1.12 / −0.14 | 0.002 | upper 97 % |
+| p33 unc_10_03 | LU110 | 0/10 | **−1.66 %** | −2.68 / −1.00 | 0.002 | upper 94 % |
+| p33 usw_10_03 | LU110 | 5/10 | +0.13 % | −0.75 / +0.93 | 0.49 | upper 81 % |
+| p33 bsc_01_03 (capacity) | LU110 | 0/10 | **−4.01 %** | −4.30 / −3.72 | 0.002 | capacity 83 % |
+| p33 bsc_01_03 (capacity) | **U110** | **9/10** | **+0.24 %** | −0.32 / +0.73 | **0.049** (một phía 0.024) | natural 75 % |
+| p33 bsc_10_03 | **LU105** | **9/10** | **+0.44 %** | −0.13 / +1.06 | **0.004** (một phía 0.002) | upper 97 % |
+| p33 bsc_10_03 | LU110 | 8/10 | +0.18 % | −0.35 / +0.51 | 0.084 | upper 95 % |
+| p33 bsc_10_03 | LU115 | 4/10 | −0.03 % | −0.49 / +0.37 | 0.70 | upper 92 % |
+| p33 bsc_10_03 | LU120 | 7/10 | +0.08 % | −0.70 / +0.68 | 0.43 | upper 90 % |
+
+## Nhận xét
+
+1. **LU(1.00, 1.10) gây hại trên unc (−1.7 đến −2.5 %, 0/10 ở cả hai instance) và hơi hại trên usw.** Nhánh upper đóng 81–97 % route. Giả thuyết: r được tính với giả định lấy *hết* items. Trên unc (profit không tương quan weight), lời giải tốt chỉ lấy một phần items, nên r bị ước lượng quá cao và route bị đóng quá sớm.
+2. **Instance capacity chặt: `--rwt-cap 1` là nguyên nhân gây hại** (−4 %, 83 % route bị cắt vì capacity; số gen tăng từ ~2 100 lên ~9 000 nhưng tour quá ngắn). Bỏ L và cap, chỉ giữ **U110** thì thắng 9/10, +0.24 %, p = 0.049, và tốt hơn từ mốc 100 s (+0.45 %).
+3. **Quét b trên pla33810 bsc_10_03: b = 1.05 là tốt nhất rõ ràng** (9/10, +0.44 %, p = 0.004), tốt hơn hẳn b = 1.10 đã chỉnh trên pla85900. Hiệu ứng giảm đơn điệu khi b tăng. LU105 chạy gấp ~1.9 lần số gen của base (3 074 so với 1 640).
+4. **Tái lập Round 1 → Round 2 (p33 bsc_10_03, cùng seed):** LU110 giống hệt ở 8/10 seed; base giống hệt ở 7/10 seed, lệch tối đa 0.53 % (seed 6) do tải máy và giới hạn thời gian. Nhiễu này cùng cỡ hiệu ứng cần đo, nên cần đủ 10 seed và không nên tin kết luận từ 1 run.
+
+## Chẩn đoán cấu trúc lời giải (trung bình 10 seed, từ file `.sol`)
+
+| Nhóm | Config | Số thành phố | Số items | Tải / capacity | Profit/weight |
+|---|---|---:|---:|---:|---:|
+| p85 unc | base | 58 972 | 472 639 | 55.5 % | 1.273 |
+| p85 unc | LU110 | **54 214** | 506 449 | 63.4 % | **1.087** |
+| p33 unc | base | 22 883 | 188 121 | 57.0 % | 1.237 |
+| p33 unc | LU110 | **21 589** | 197 653 | 62.4 % | **1.111** |
+| p85 usw | base / LU110 | 51 547 / 50 206 | 428 709 / 447 332 | 54.9 / 57.3 % | 0.578 / 0.551 |
+| p33 usw | base / LU110 | 20 516 / 20 324 | 173 621 / 177 920 | 56.5 / 57.9 % | 0.572 / 0.559 |
+| p33 cap | base | 5 618 | 40 397 | 99.9 % | 1.261 |
+| p33 cap | LU110 | **3 322** | 32 303 | 100 % | 1.209 |
+| p33 cap | U110 | 5 836 | 40 569 | 100 % | 1.263 |
+| p33 bsc_10_03 | base / LU110 / LU105 | 24 960 / 25 065 / 25 040 | ~250 k | 81.1–81.5 % | 1.200 (cả ba) |
+
+- **unc/usw:** LU đóng route sớm hơn (ít thành phố hơn 2–8 %), nên packer phải lấp đầy bằng nhiều items có tỉ lệ profit/weight thấp hơn. Điều này khớp với giả thuyết r bị ước lượng quá cao: base chỉ dùng khoảng 55 % capacity, tức lấy một phần nhỏ items, trong khi r giả định lấy hết. Ở p85 unc seed 1, 5 652/5 795 route có r lúc đóng nằm trong khoảng 1.05–1.2, tức route bị cắt ngay khi chạm b.
+- **capacity chặt:** `--rwt-cap` cắt 78 % route (69 978/90 245 ant ở seed 1), tour chỉ còn 59 % số thành phố. U110 giữ nguyên cấu trúc, có thêm một ít thành phố và chạy gấp ~2.4 lần số gen.
+- **bsc_10_03:** cấu trúc lời giải gần như không đổi giữa các config. Lợi ích của LU105 nhiều khả năng đến từ việc construction rẻ hơn, nên chạy được gấp ~1.9 lần số gen (3 074 so với 1 640) trong cùng 900 s, chứ không đến từ lời giải có hình dạng khác.
+
+## Hệ quả cho thiết kế
+
+- RWT hiện chỉ có lợi trên **bsc time-binding**. Cần một trong hai: (a) bật theo loại instance (LU cho bsc, U-only cho capacity-binding, tắt cho unc), hoặc (b) tính r theo lượng items thực sự được pack thay vì lấy hết.
+- Việc tiếp theo: thử LU105 (và b < 1.05, ví dụ 1.02) trên pla85900 bsc_10_03; thử U-only trên các instance bsc_01 khác.

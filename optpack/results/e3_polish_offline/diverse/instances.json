@@ -1,0 +1,417 @@
+[
+ {
+  "family": "eil51",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\pickitem-opt/instances/eil51-thop\\eil51_01_bsc_01_01.thop",
+  "name": "eil51_01_bsc_01_01"
+ },
+ {
+  "family": "eil51",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\pickitem-opt/instances/eil51-thop\\eil51_03_bsc_05_02.thop",
+  "name": "eil51_03_bsc_05_02"
+ },
+ {
+  "family": "eil51",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\pickitem-opt/instances/eil51-thop\\eil51_05_bsc_10_03.thop",
+  "name": "eil51_05_bsc_10_03"
+ },
+ {
+  "family": "eil51",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\pickitem-opt/instances/eil51-thop\\eil51_01_bsc_inf_02.thop",
+  "name": "eil51_01_bsc_inf_02"
+ },
+ {
+  "family": "eil51",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\pickitem-opt/instances/eil51-thop\\eil51_10_unc_01_01.thop",
+  "name": "eil51_10_unc_01_01"
+ },
+ {
+  "family": "eil51",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\pickitem-opt/instances/eil51-thop\\eil51_01_unc_05_02.thop",
+  "name": "eil51_01_unc_05_02"
+ },
+ {
+  "family": "eil51",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\pickitem-opt/instances/eil51-thop\\eil51_03_unc_10_03.thop",
+  "name": "eil51_03_unc_10_03"
+ },
+ {
+  "family": "eil51",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\pickitem-opt/instances/eil51-thop\\eil51_01_unc_inf_02.thop",
+  "name": "eil51_01_unc_inf_02"
+ },
+ {
+  "family": "eil51",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\pickitem-opt/instances/eil51-thop\\eil51_05_usw_01_01.thop",
+  "name": "eil51_05_usw_01_01"
+ },
+ {
+  "family": "eil51",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\pickitem-opt/instances/eil51-thop\\eil51_10_usw_05_02.thop",
+  "name": "eil51_10_usw_05_02"
+ },
+ {
+  "family": "eil51",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\pickitem-opt/instances/eil51-thop\\eil51_01_usw_10_03.thop",
+  "name": "eil51_01_usw_10_03"
+ },
+ {
+  "family": "eil51",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\pickitem-opt/instances/eil51-thop\\eil51_01_usw_inf_02.thop",
+  "name": "eil51_01_usw_inf_02"
+ },
+ {
+  "family": "pr107",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/pr107-thop\\pr107_01_bsc_01_01.thop",
+  "name": "pr107_01_bsc_01_01"
+ },
+ {
+  "family": "pr107",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/pr107-thop\\pr107_03_bsc_05_02.thop",
+  "name": "pr107_03_bsc_05_02"
+ },
+ {
+  "family": "pr107",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/pr107-thop\\pr107_05_bsc_10_03.thop",
+  "name": "pr107_05_bsc_10_03"
+ },
+ {
+  "family": "pr107",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/pr107-thop\\pr107_01_bsc_inf_02.thop",
+  "name": "pr107_01_bsc_inf_02"
+ },
+ {
+  "family": "pr107",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/pr107-thop\\pr107_10_unc_01_01.thop",
+  "name": "pr107_10_unc_01_01"
+ },
+ {
+  "family": "pr107",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/pr107-thop\\pr107_01_unc_05_02.thop",
+  "name": "pr107_01_unc_05_02"
+ },
+ {
+  "family": "pr107",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/pr107-thop\\pr107_03_unc_10_03.thop",
+  "name": "pr107_03_unc_10_03"
+ },
+ {
+  "family": "pr107",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/pr107-thop\\pr107_01_unc_inf_02.thop",
+  "name": "pr107_01_unc_inf_02"
+ },
+ {
+  "family": "pr107",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/pr107-thop\\pr107_05_usw_01_01.thop",
+  "name": "pr107_05_usw_01_01"
+ },
+ {
+  "family": "pr107",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/pr107-thop\\pr107_10_usw_05_02.thop",
+  "name": "pr107_10_usw_05_02"
+ },
+ {
+  "family": "pr107",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/pr107-thop\\pr107_01_usw_10_03.thop",
+  "name": "pr107_01_usw_10_03"
+ },
+ {
+  "family": "pr107",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/pr107-thop\\pr107_01_usw_inf_02.thop",
+  "name": "pr107_01_usw_inf_02"
+ },
+ {
+  "family": "a280",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\pickitem-opt/instances/a280-thop\\a280_01_bsc_01_01.thop",
+  "name": "a280_01_bsc_01_01"
+ },
+ {
+  "family": "a280",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\pickitem-opt/instances/a280-thop\\a280_03_bsc_05_02.thop",
+  "name": "a280_03_bsc_05_02"
+ },
+ {
+  "family": "a280",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\pickitem-opt/instances/a280-thop\\a280_05_bsc_10_03.thop",
+  "name": "a280_05_bsc_10_03"
+ },
+ {
+  "family": "a280",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\pickitem-opt/instances/a280-thop\\a280_01_bsc_inf_02.thop",
+  "name": "a280_01_bsc_inf_02"
+ },
+ {
+  "family": "a280",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\pickitem-opt/instances/a280-thop\\a280_10_unc_01_01.thop",
+  "name": "a280_10_unc_01_01"
+ },
+ {
+  "family": "a280",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\pickitem-opt/instances/a280-thop\\a280_01_unc_05_02.thop",
+  "name": "a280_01_unc_05_02"
+ },
+ {
+  "family": "a280",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\pickitem-opt/instances/a280-thop\\a280_03_unc_10_03.thop",
+  "name": "a280_03_unc_10_03"
+ },
+ {
+  "family": "a280",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\pickitem-opt/instances/a280-thop\\a280_01_unc_inf_02.thop",
+  "name": "a280_01_unc_inf_02"
+ },
+ {
+  "family": "a280",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\pickitem-opt/instances/a280-thop\\a280_05_usw_01_01.thop",
+  "name": "a280_05_usw_01_01"
+ },
+ {
+  "family": "a280",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\pickitem-opt/instances/a280-thop\\a280_10_usw_05_02.thop",
+  "name": "a280_10_usw_05_02"
+ },
+ {
+  "family": "a280",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\pickitem-opt/instances/a280-thop\\a280_01_usw_10_03.thop",
+  "name": "a280_01_usw_10_03"
+ },
+ {
+  "family": "a280",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\pickitem-opt/instances/a280-thop\\a280_01_usw_inf_02.thop",
+  "name": "a280_01_usw_inf_02"
+ },
+ {
+  "family": "dsj1000",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/dsj1000-thop\\dsj1000_01_bsc_01_01.thop",
+  "name": "dsj1000_01_bsc_01_01"
+ },
+ {
+  "family": "dsj1000",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/dsj1000-thop\\dsj1000_03_bsc_05_02.thop",
+  "name": "dsj1000_03_bsc_05_02"
+ },
+ {
+  "family": "dsj1000",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/dsj1000-thop\\dsj1000_05_bsc_10_03.thop",
+  "name": "dsj1000_05_bsc_10_03"
+ },
+ {
+  "family": "dsj1000",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/dsj1000-thop\\dsj1000_01_bsc_inf_02.thop",
+  "name": "dsj1000_01_bsc_inf_02"
+ },
+ {
+  "family": "dsj1000",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/dsj1000-thop\\dsj1000_10_unc_01_01.thop",
+  "name": "dsj1000_10_unc_01_01"
+ },
+ {
+  "family": "dsj1000",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/dsj1000-thop\\dsj1000_01_unc_05_02.thop",
+  "name": "dsj1000_01_unc_05_02"
+ },
+ {
+  "family": "dsj1000",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/dsj1000-thop\\dsj1000_03_unc_10_03.thop",
+  "name": "dsj1000_03_unc_10_03"
+ },
+ {
+  "family": "dsj1000",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/dsj1000-thop\\dsj1000_01_unc_inf_02.thop",
+  "name": "dsj1000_01_unc_inf_02"
+ },
+ {
+  "family": "dsj1000",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/dsj1000-thop\\dsj1000_05_usw_01_01.thop",
+  "name": "dsj1000_05_usw_01_01"
+ },
+ {
+  "family": "dsj1000",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/dsj1000-thop\\dsj1000_10_usw_05_02.thop",
+  "name": "dsj1000_10_usw_05_02"
+ },
+ {
+  "family": "dsj1000",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/dsj1000-thop\\dsj1000_01_usw_10_03.thop",
+  "name": "dsj1000_01_usw_10_03"
+ },
+ {
+  "family": "dsj1000",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/dsj1000-thop\\dsj1000_01_usw_inf_02.thop",
+  "name": "dsj1000_01_usw_inf_02"
+ },
+ {
+  "family": "d2103",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/d2103-thop\\d2103_01_bsc_01_01.thop",
+  "name": "d2103_01_bsc_01_01"
+ },
+ {
+  "family": "d2103",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/d2103-thop\\d2103_03_bsc_05_02.thop",
+  "name": "d2103_03_bsc_05_02"
+ },
+ {
+  "family": "d2103",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/d2103-thop\\d2103_05_bsc_10_03.thop",
+  "name": "d2103_05_bsc_10_03"
+ },
+ {
+  "family": "d2103",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/d2103-thop\\d2103_10_unc_01_01.thop",
+  "name": "d2103_10_unc_01_01"
+ },
+ {
+  "family": "d2103",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/d2103-thop\\d2103_01_unc_05_02.thop",
+  "name": "d2103_01_unc_05_02"
+ },
+ {
+  "family": "d2103",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/d2103-thop\\d2103_03_unc_10_03.thop",
+  "name": "d2103_03_unc_10_03"
+ },
+ {
+  "family": "d2103",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/d2103-thop\\d2103_05_usw_01_01.thop",
+  "name": "d2103_05_usw_01_01"
+ },
+ {
+  "family": "d2103",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/d2103-thop\\d2103_10_usw_05_02.thop",
+  "name": "d2103_10_usw_05_02"
+ },
+ {
+  "family": "d2103",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/d2103-thop\\d2103_01_usw_10_03.thop",
+  "name": "d2103_01_usw_10_03"
+ },
+ {
+  "family": "pla7397",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/pla7397-thop\\pla7397_01_bsc_01_01.thop",
+  "name": "pla7397_01_bsc_01_01"
+ },
+ {
+  "family": "pla7397",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/pla7397-thop\\pla7397_03_bsc_05_02.thop",
+  "name": "pla7397_03_bsc_05_02"
+ },
+ {
+  "family": "pla7397",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/pla7397-thop\\pla7397_05_bsc_10_03.thop",
+  "name": "pla7397_05_bsc_10_03"
+ },
+ {
+  "family": "pla7397",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/pla7397-thop\\pla7397_10_unc_01_01.thop",
+  "name": "pla7397_10_unc_01_01"
+ },
+ {
+  "family": "pla7397",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/pla7397-thop\\pla7397_01_unc_05_02.thop",
+  "name": "pla7397_01_unc_05_02"
+ },
+ {
+  "family": "pla7397",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/pla7397-thop\\pla7397_03_unc_10_03.thop",
+  "name": "pla7397_03_unc_10_03"
+ },
+ {
+  "family": "pla7397",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/pla7397-thop\\pla7397_05_usw_01_01.thop",
+  "name": "pla7397_05_usw_01_01"
+ },
+ {
+  "family": "pla7397",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/pla7397-thop\\pla7397_10_usw_05_02.thop",
+  "name": "pla7397_10_usw_05_02"
+ },
+ {
+  "family": "pla7397",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/pla7397-thop\\pla7397_01_usw_10_03.thop",
+  "name": "pla7397_01_usw_10_03"
+ },
+ {
+  "family": "d15112",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/d15112-thop\\d15112_01_bsc_01_01.thop",
+  "name": "d15112_01_bsc_01_01"
+ },
+ {
+  "family": "d15112",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/d15112-thop\\d15112_03_bsc_05_02.thop",
+  "name": "d15112_03_bsc_05_02"
+ },
+ {
+  "family": "d15112",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/d15112-thop\\d15112_05_bsc_10_03.thop",
+  "name": "d15112_05_bsc_10_03"
+ },
+ {
+  "family": "d15112",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/d15112-thop\\d15112_10_unc_01_01.thop",
+  "name": "d15112_10_unc_01_01"
+ },
+ {
+  "family": "d15112",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/d15112-thop\\d15112_01_unc_05_02.thop",
+  "name": "d15112_01_unc_05_02"
+ },
+ {
+  "family": "d15112",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/d15112-thop\\d15112_03_unc_10_03.thop",
+  "name": "d15112_03_unc_10_03"
+ },
+ {
+  "family": "d15112",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/d15112-thop\\d15112_05_usw_01_01.thop",
+  "name": "d15112_05_usw_01_01"
+ },
+ {
+  "family": "d15112",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/d15112-thop\\d15112_10_usw_05_02.thop",
+  "name": "d15112_10_usw_05_02"
+ },
+ {
+  "family": "d15112",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/d15112-thop\\d15112_01_usw_10_03.thop",
+  "name": "d15112_01_usw_10_03"
+ },
+ {
+  "family": "pla33810",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/pla33810-thop\\pla33810_01_bsc_01_01.thop",
+  "name": "pla33810_01_bsc_01_01"
+ },
+ {
+  "family": "pla33810",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/pla33810-thop\\pla33810_05_bsc_10_03.thop",
+  "name": "pla33810_05_bsc_10_03"
+ },
+ {
+  "family": "pla33810",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/pla33810-thop\\pla33810_10_unc_01_01.thop",
+  "name": "pla33810_10_unc_01_01"
+ },
+ {
+  "family": "pla33810",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/pla33810-thop\\pla33810_01_unc_05_02.thop",
+  "name": "pla33810_01_unc_05_02"
+ },
+ {
+  "family": "pla33810",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/pla33810-thop\\pla33810_03_unc_10_03.thop",
+  "name": "pla33810_03_unc_10_03"
+ },
+ {
+  "family": "pla33810",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/pla33810-thop\\pla33810_05_usw_01_01.thop",
+  "name": "pla33810_05_usw_01_01"
+ },
+ {
+  "family": "pla33810",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/pla33810-thop\\pla33810_10_usw_05_02.thop",
+  "name": "pla33810_10_usw_05_02"
+ },
+ {
+  "family": "pla33810",
+  "inst": "D:\\PhD\\THOP-TTP\\acothop\\instances/pla33810-thop\\pla33810_01_usw_10_03.thop",
+  "name": "pla33810_01_usw_10_03"
+ }
+]
