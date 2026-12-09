@@ -223,6 +223,30 @@ Chỉ chạy những ý tưởng đã GO ở E3, E4 hoặc E5.
 
 ---
 
+## E9. RWT-B trên instance lớn: kiểm chứng toàn diện (server, thêm 08/12)
+
+**Lý do:** E2 cho thấy RWT-B (B02) **thua** rwt0 trên instance nhỏ: nhóm `_03_*_01_01` mất trung bình −2.2 %, nhóm `_10_*_10_03` mất −0.2 %. Chẩn đoán (chạy lại ở local, đọc vết `[rwt-upd]`):
+- **b_eff trôi xuống.** `b_eff = r_end × (1 + δ)` được đặt lại mỗi khi có incumbent mới. Incumbent mới chỉ có thể đến từ tour có `r ≤ b_eff`, nên mỗi lần cập nhật ngưỡng tăng tối đa δ nhưng có thể giảm tuỳ ý. Ví dụ a280_03_unc s1: 13.7 → 4.6 qua 38 lần cập nhật; 30–45 % số kiến bị buộc về đích.
+- **Thang đo `r` lệch khi capacity chặt.** r giả định lấy mọi item; khi tổng trọng lượng vượt capacity, phần còn lại tính ở vmin, nên r lên tới 2–25 (thay vì khoảng 1), ngưỡng trở thành giới hạn độ dài tour.
+- Instance nhỏ chạy hàng nghìn đến hàng chục nghìn thế hệ (nhiều lần cập nhật), pla85900 chỉ khoảng 300–450, nên E1 không thấy lỗi. E1 cũng chỉ phủ n ≥ 33810, k = 10, gần như chỉ capacity lớp 10.
+- Thử sửa `--rwt-mono 1` (b_eff không giảm, mặc định tắt, E0 6/6): giảm thiệt hại nhưng chưa hết (6 run local). Chưa dùng trong E9.
+
+**Câu hỏi:** trên instance lớn, B02 có tốt hơn rwt0 không, và từ kích thước nào trở lên?
+
+**Thiết kế:** `results/e9_rwt_large`, `deploy_e9_rwt_large.ps1`.
+- 180 instance: TSP {d2103, pla7397, d15112, pla33810, pla85900} × KP {bsc, unc, usw} × k {01, 10} × capacity {01, 05, 10} × time {01, 03}.
+- 2 config chỉ khác cờ RWT: `rwt0` (`--rwt-adapt 0`) và `B02` (`--rwt-adapt 0.02`). Cờ chung như E1, 900 s.
+- 5 seed, ghép cặp theo (instance, seed), hai config chạy đồng thời. Thứ tự job theo seed (chạy xong seed nào là thiết kế cân bằng tới seed đó).
+- 1800 run, NPROC = 12, khoảng 39 giờ.
+
+**Quy tắc quyết định (cố định trước khi chạy), theo từng TSP:**
+- **APPLY:** Δ gộp > 0, Wilcoxon p < 0.05, CI95 bootstrap theo instance nằm trên 0, và không ô nào (k × capacity × time, gộp KP và seed) âm có ý nghĩa sau Holm.
+- **NEUTRAL:** p ≥ 0.05 và không ô nào âm có ý nghĩa.
+- **DO NOT APPLY:** các trường hợp còn lại.
+- Ngưỡng "large scale" = TSP nhỏ nhất mà nó và mọi TSP lớn hơn đều APPLY. RWT-B chỉ bật mặc định từ ngưỡng đó trở lên.
+
+---
+
 ## Rủi ro và phương án dự phòng
 
 | Rủi ro | Xử lý |
@@ -237,13 +261,30 @@ Chỉ chạy những ý tưởng đã GO ở E3, E4 hoặc E5.
 
 ## Bảng quyết định (điền tối thứ Ba 08/12)
 
+> Cập nhật lần 1: sáng thứ Hai 07/12. Các dòng còn "chưa có" sẽ điền khi có số liệu.
+
 | ID | Kết quả chính | Quyết định | Việc tuần 2 |
 |---|---|---|---|
-| E1 | | | |
-| E2 | | | |
-| E3 (C1) | | | |
-| E4 (C3 core) | | | |
-| E5 (C3 surrogate) | | | |
-| E6 (C2) | | | |
-| E7 (MMAS) | | | |
-| E8 | | | |
+| E0 | `.sol` và quỹ đạo `best` trùng 6/6 so với `046345c`. Chạy lại 07/12 sau khi thêm `--polish`: vẫn 6/6 | **Xong** | Chạy lại trước mỗi lần deploy |
+| E1 | E1a, pla85900: B05 so với base +0.144 %, p = 0.0009. E1c, pla33810: B05 +0.386 %, p = 0.004. B02 tốt hơn B05 khi gộp 120 cặp, p = 0.009. `p33unc03` là ngoại lệ (`results/e1_rwt_heldout`, `results/e1c_rwt_p33_heldout`) | **GO**: giữ RWT-B, δ = **0.02** | Đổi mặc định `--rwt-adapt` từ 0.05 sang 0.02 trong code, rồi chạy lại E0 (lúc đó phải dời mốc hồi quy) |
+| E2 | Script, 24 instance và tham số ACO++ đã sẵn (`results/e2_std_pilot`) | **Chưa chạy** | Deploy lên server khi server rảnh sau E8 |
+| E3 (C1) | Polish offline: trung vị +1.02 % trên 7 best-known (7/7 tăng), +1.06 % trên 21 lời giải thường (21/21 tăng). Mất 2–40 s mỗi file. Có 7 best-known `.sol` mới (`results/e3_polish_offline`) | **GO** | Tích hợp vào ACO (C1.6, `--polish`), xác nhận bằng E8 |
+| E4 (C3 core) | Core gần bằng toàn bộ item. Greedy cũng tốn thời gian trên từng item, kể cả item bị loại (`docs/E4.md`) | **NO-GO** | — |
+| E5 (C3 surrogate) | Xếp hạng kiến đúng (top-1 trùng 100 %, Spearman 1.000) nhưng tốn thời gian bằng `pack()` đầy đủ, pack chậm hơn khoảng 1.34× (`results/e5_surrogate`) | **NO-GO**: bỏ hẳn hướng C3 | — |
+| E6 (C2) | Chỉ 5/35 file đạt \|ρ\| ≥ 0.3, không file best hay polished nào đạt (`results/e6_lambda`) | **NO-GO** cho C2.1. Trong bài, C2 chỉ còn RWT-B | — |
+| E7 (MMAS) | — | **Chưa chạy** | Chạy nếu server còn thời gian, hoặc chạy local 2–3 run song song |
+| E8 | 120/120 run trên server (4 nhóm × B02/P1/P2 × 10 seed, 900 s). So với B02: **P1** +0.975 %, **P2** +1.101 %, cả hai thắng 40/40, p = 1.8e-12, Holm 0.008 ở mọi nhóm. P2 so với P1: +0.125 %, 26/40, p = 0.032; hơn có ý nghĩa trên unc/usw, ngang trên bsc. 120/120 `.sol` đạt `thop_check` (`results/e8_pilot/REPORT.md`) | **GO**: C1.6, cấu hình chính **P2** (`--polish 2 --polish-every 100`); P1 giữ làm phương án rẻ | Đưa vào ablation chính. Đổi mặc định `--polish` cùng `--rwt-adapt` sau E9, rồi chạy lại E0. Thử `--polish-every` lớn hơn trên bsc |
+
+### Trạng thái tuần 1 (07/12)
+
+**Đã làm:**
+- E0, E1/E1c, E3, E4, E5, E6 đã có kết quả và quyết định (bảng trên).
+- C1.6 `--polish` đã có trong solver: `--polish 1` polish best một lần ở cuối; `--polish 2` polish thêm định kỳ; có thêm `--polish-every`, `--polish-reserve`, `--polish-max`. Mặc định tắt, E0 vẫn 6/6.
+- Script E8 (`results/e8_pilot/remote_run.py`, `analyze.py`, `deploy_e8_pilot.ps1`) đã chạy thử được ở local.
+
+**Chưa làm:**
+- ~~E8 đầy đủ~~: xong 09/12, GO với P2 (xem bảng trên).
+- **E2** (ACO++ so với opt-ver-2) và **E7** (lịch MMAS): chưa chạy.
+- Đổi `--rwt-adapt` mặc định sang 0.02 trong code. Hiện E8 truyền giá trị này tường minh.
+- Commit code `--polish` cùng E5/E6: đã stage, nhưng chưa commit được vì máy local chưa cấu hình `git user.name/email`.
+- Cập nhật `gecco2027_plan.md` và `bestoverall.md` (thêm 7 best-known mới từ E3) theo các quyết định trên.

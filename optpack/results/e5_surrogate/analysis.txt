@@ -1,0 +1,83 @@
+p33unc03_s1.err: 60 generations, gen time median 0.45 s, full pack share of generation time 66.6 %
+p33unc03_s2.err: 60 generations, gen time median 0.55 s, full pack share of generation time 68.4 %
+p33unc03_s3.err: 60 generations, gen time median 0.43 s, full pack share of generation time 67.3 %
+p85bsc03_s1.err: 60 generations, gen time median 1.33 s, full pack share of generation time 64.0 %
+p85bsc03_s2.err: 60 generations, gen time median 1.25 s, full pack share of generation time 63.6 %
+p85bsc03_s3.err: 60 generations, gen time median 1.35 s, full pack share of generation time 64.6 %
+
+### p33unc03: all generations  (180 generations)
+
+| surrogate | best in top-2 | best = top-1 | Spearman median | Spearman mean | profit lost (top-2), mean / max |
+|---|---:|---:|---:|---:|---:|
+| apx | 100.0 % | 100.0 % | 1.000 | 1.000 | 0.0000 % / 0.0000 % |
+| -len | 1.7 % | 0.0 % | -0.788 | -0.690 | 64.3510 % / 99.6768 % |
+| n | 56.7 % | 31.7 % | 0.842 | 0.782 | 1.9741 % / 77.4646 % |
+
+pack time per generation: full 332.3 ms, apx 330.3 ms (apx/full = 0.994); apx profit == full profit for 84.4 % of ants
+pack time if apx for all + full for apx top-2: 1.340 x of today; zero-cost surrogate + full for top-2: 0.346 x
+
+### p33unc03: generations 1-20  (60 generations)
+
+| surrogate | best in top-2 | best = top-1 | Spearman median | Spearman mean | profit lost (top-2), mean / max |
+|---|---:|---:|---:|---:|---:|
+| apx | 100.0 % | 100.0 % | 1.000 | 1.000 | 0.0000 % / 0.0000 % |
+| -len | 1.7 % | 0.0 % | -0.727 | -0.620 | 69.8282 % / 99.6577 % |
+| n | 48.3 % | 20.0 % | 0.812 | 0.717 | 4.7234 % / 77.4646 % |
+
+pack time per generation: full 343.7 ms, apx 342.0 ms (apx/full = 0.995); apx profit == full profit for 81.2 % of ants
+pack time if apx for all + full for apx top-2: 1.333 x of today; zero-cost surrogate + full for top-2: 0.337 x
+
+### p33unc03: last 20 generations  (60 generations)
+
+| surrogate | best in top-2 | best = top-1 | Spearman median | Spearman mean | profit lost (top-2), mean / max |
+|---|---:|---:|---:|---:|---:|
+| apx | 100.0 % | 100.0 % | 1.000 | 1.000 | 0.0000 % / 0.0000 % |
+| -len | 3.3 % | 0.0 % | -0.776 | -0.659 | 56.5900 % / 99.6768 % |
+| n | 63.3 % | 36.7 % | 0.836 | 0.772 | 0.6077 % / 4.3007 % |
+
+pack time per generation: full 349.9 ms, apx 348.6 ms (apx/full = 0.996); apx profit == full profit for 85.7 % of ants
+pack time if apx for all + full for apx top-2: 1.320 x of today; zero-cost surrogate + full for top-2: 0.324 x
+
+### p85bsc03: all generations  (180 generations)
+
+| surrogate | best in top-2 | best = top-1 | Spearman median | Spearman mean | profit lost (top-2), mean / max |
+|---|---:|---:|---:|---:|---:|
+| apx | 100.0 % | 100.0 % | 1.000 | 1.000 | 0.0000 % / 0.0000 % |
+| -len | 2.8 % | 1.7 % | -0.794 | -0.700 | 61.8087 % / 99.8744 % |
+| n | 35.6 % | 22.8 % | 0.842 | 0.753 | 1.0707 % / 38.7164 % |
+
+pack time per generation: full 878.4 ms, apx 874.7 ms (apx/full = 0.996); apx profit == full profit for 90.8 % of ants
+pack time if apx for all + full for apx top-2: 1.338 x of today; zero-cost surrogate + full for top-2: 0.342 x
+
+### p85bsc03: generations 1-20  (60 generations)
+
+| surrogate | best in top-2 | best = top-1 | Spearman median | Spearman mean | profit lost (top-2), mean / max |
+|---|---:|---:|---:|---:|---:|
+| apx | 100.0 % | 100.0 % | 1.000 | 1.000 | 0.0000 % / 0.0000 % |
+| -len | 1.7 % | 1.7 % | -0.782 | -0.682 | 68.3194 % / 99.8744 % |
+| n | 26.7 % | 20.0 % | 0.800 | 0.723 | 2.3127 % / 38.7164 % |
+
+pack time per generation: full 929.2 ms, apx 918.7 ms (apx/full = 0.989); apx profit == full profit for 90.5 % of ants
+pack time if apx for all + full for apx top-2: 1.295 x of today; zero-cost surrogate + full for top-2: 0.306 x
+
+### p85bsc03: last 20 generations  (60 generations)
+
+| surrogate | best in top-2 | best = top-1 | Spearman median | Spearman mean | profit lost (top-2), mean / max |
+|---|---:|---:|---:|---:|---:|
+| apx | 100.0 % | 100.0 % | 1.000 | 1.000 | 0.0000 % / 0.0000 % |
+| -len | 5.0 % | 3.3 % | -0.776 | -0.670 | 56.1318 % / 99.2686 % |
+| n | 45.0 % | 31.7 % | 0.824 | 0.731 | 0.3280 % / 1.5100 % |
+
+pack time per generation: full 812.8 ms, apx 817.2 ms (apx/full = 1.005); apx profit == full profit for 90.7 % of ants
+pack time if apx for all + full for apx top-2: 1.351 x of today; zero-cost surrogate + full for top-2: 0.345 x
+
+### ALL instances  (360 generations)
+
+| surrogate | best in top-2 | best = top-1 | Spearman median | Spearman mean | profit lost (top-2), mean / max |
+|---|---:|---:|---:|---:|---:|
+| apx | 100.0 % | 100.0 % | 1.000 | 1.000 | 0.0000 % / 0.0000 % |
+| -len | 2.2 % | 0.8 % | -0.794 | -0.695 | 63.0799 % / 99.8744 % |
+| n | 46.1 % | 27.2 % | 0.842 | 0.768 | 1.5224 % / 77.4646 % |
+
+pack time per generation: full 605.3 ms, apx 602.5 ms (apx/full = 0.995); apx profit == full profit for 87.6 % of ants
+pack time if apx for all + full for apx top-2: 1.339 x of today; zero-cost surrogate + full for top-2: 0.343 x

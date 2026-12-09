@@ -1,5 +1,5 @@
 /*
- * Station-route polish (C1, docs/E3.md). Not used by the solver yet: only tools/polish_main.cpp.
+ * Station-route polish (C1, docs/E3.md). Used by tools/polish_main.cpp (offline, E3) and by the solver via ls/polish_aco.cpp (--polish, E8).
  *
  * Route model (same as pack()/thop_check.py):
  *   A[0] = 0 (start), A[1..m] = stations, A[m+1] = dest.

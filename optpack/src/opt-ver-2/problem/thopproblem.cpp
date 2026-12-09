@@ -41,6 +41,12 @@ public:
     // Generic RWT (instance-agnostic, calibrated on the incumbent; results/rwt_generic)
     int rwt_theta = 0;       // A: shadow counts only items with p/w >= theta*, theta* calibrated on the incumbent
     double rwt_adapt = 0.05; // B (default since 2026-12-02): > 0 -> b = r* (1 + rwt_adapt), r* = construction r_end of the incumbent's ant; 0 = off. Overrides --rwt-b
+    int rwt_mono = 0;        // 1: b_eff never decreases (b = max(b, r_end (1 + rwt_adapt))); E2 diagnosis 2026-12-08
+    // C1.6 station-route polish inside the solver (ls/polish_aco.cpp, E8); 0 = off
+    int polish = 0;              // 1 = polish the best once at the end, 2 = also every polish_every generations
+    int polish_every = 50;       // --polish 2: period in generations (only if the best changed)
+    double polish_reserve = 60;  // seconds at the end of the time limit kept for the final polish
+    double polish_max_s = 30;    // --polish 2: time cap of one periodic polish
     string logfile = "";
 } params;
 

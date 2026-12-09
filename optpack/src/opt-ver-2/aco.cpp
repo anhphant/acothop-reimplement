@@ -56,7 +56,8 @@ void fill_best_tour_succ(long int* succ, long int size);   // defined in daemon_
 #include "daemon_actions/optional.cpp"
 
 bool termination_criterion() {
-    return elapsed_time() >= params.time_limit;
+    // --polish: stop the ACO early, the reserve is used by the final polish (ls/polish_aco.cpp)
+    return elapsed_time() >= params.time_limit - (params.polish ? params.polish_reserve : 0.0);
 }
 
 // Port of aco++ nn_tour(): greedy nearest-neighbor tour + LS, then seed the

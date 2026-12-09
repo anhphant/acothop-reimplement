@@ -1,6 +1,6 @@
 # E2: standard ThOP benchmark pilot, ACO++ (benchmark/aco++, tuned params) vs opt-ver-2 (B02, rwt0).
-# 24 instances x 3 configs x 10 seeds = 720 runs, budget ceil((n-2)k/10) s (Chagas & Wagner).
-# CPU ~46.5 h -> ~4-5 h wall with NPROC=12.  See results/e2_std_pilot/remote_run.py.
+# 24 instances x 4 configs (acopp, B02, rwt0, P2) x 10 seeds = 960 runs, budget ceil((n-2)k/10) s (Chagas & Wagner).
+# CPU ~62 h -> ~5-6 h wall with NPROC=12.  See results/e2_std_pilot/remote_run.py.
 #   .\deploy_e2_std_pilot.ps1            E0 gate + deploy + build + launch
 #   .\deploy_e2_std_pilot.ps1 -Status    progress
 #   .\deploy_e2_std_pilot.ps1 -Fetch     copy out/best_sol/run.log back, run analyze.py
@@ -20,7 +20,7 @@ $RES    = Join-Path $LOCAL 'results\e2_std_pilot'
 $ACOPP  = (Resolve-Path (Join-Path $LOCAL '..\benchmark\aco++')).Path
 
 if ($Status) {
-    ssh $SSH "cd $REMOTE; echo done: `$(grep -c rc= out/summary.txt 2>/dev/null) / 720; tail -n 3 run.log; echo running: `$(pgrep -c 'optv2|acothop'); uptime; free -g | head -2"
+    ssh $SSH "cd $REMOTE; echo done: `$(grep -c rc= out/summary.txt 2>/dev/null) / 960; tail -n 3 run.log; echo running: `$(pgrep -c 'optv2|acothop'); uptime; free -g | head -2"
     exit 0
 }
 

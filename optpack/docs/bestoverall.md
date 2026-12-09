@@ -1,4 +1,4 @@
-# Cái gì đang tốt nhất (cập nhật 2026-12-02)
+# Cái gì đang tốt nhất (cập nhật 2026-12-09)
 
 ## 00. Bản chính hiện tại: `src/opt-ver-2` + RWT-B, bật mặc định (từ 2026-12-02)
 
@@ -55,21 +55,23 @@ build/teacher_prepack.exe --inputfile ../instances/pla85900-thop/pla85900_10_bsc
 
 ## 2. Lời giải tốt nhất đang có
 
+> 09/12: 6 dòng lấy từ polish offline E3 (`results/e3_polish_offline/REPORT.md`, post-processing trên `.sol` tốt nhất, không phải một run 900 s). pla85900_10_bsc_10_03 là kết quả của một run 900 s duy nhất với polish trong ACO (E8, `results/e8_pilot/REPORT.md`). Mọi file đều đạt `thop_check.py`.
+
 | Instance | Best | Solver / cấu hình | File |
 |---|---:|---|---|
-| pla85900_10_bsc_10_03 | **696 421 304** | opt-ver-2 RWT-A, seed 9, 900 s (server). Best của B: 695 895 430 | `results/rwt_generic/best_sol/p85b_s9_A.sol` |
+| pla85900_10_bsc_10_03 | **704 491 858** | opt-ver-2 B02 + `--polish 1`, seed 6, 900 s (E8, server). Polish offline E3: 703 743 008; trước đó 696 421 304 (RWT-A s9) | `results/e8_pilot/server/best_sol/pla85900_10_bsc_10_03__p85bsc03_s6_P1.sol` |
 | pla85900_10_bsc_10_01 | 374 875 580 | optpack / esaco cũ (bằng nhau), seed 20 | `results/pla85900_10_optpack_vs_esaco_ssh/` |
 | pla85900_10_bsc_10_02 | 550 186 066 | optpack / esaco cũ, seed 10 | như trên |
 | pla85900_10_unc_10_01 | 140 778 262 | optpack / esaco cũ, seed 10 | như trên |
 | pla85900_10_unc_10_02 | 209 606 529 | optpack / esaco cũ, seed 20 | như trên |
-| pla85900_10_unc_10_03 | **277 234 938** | opt-ver-2 **RWT-B**, seed 7, 900 s (server) | `results/rwt_generic/best_sol/p85unc_s7_B.sol` |
+| pla85900_10_unc_10_03 | **280 299 089** | polish offline (E3) trên `p85unc_s7_B.sol`. Trước polish: 277 234 938 | `results/e3_polish_offline/best_sol/p85unc_s7_B__full.sol` |
 | pla85900_10_usw_10_01 | 133 681 056 | optpack / esaco cũ, seed 10 | `results/pla85900_10_optpack_vs_esaco_ssh/` |
 | pla85900_10_usw_10_02 | 184 473 017 | optpack / esaco cũ, seed 20 | như trên |
-| pla85900_10_usw_10_03 | **250 308 278** | opt-ver-2 RWT-AB, seed 8, 900 s (server). Best của B: 250 025 308 | `results/rwt_generic/best_sol/p85usw_s8_AB.sol` |
-| pla33810_10_bsc_10_03 | **286 193 625** | opt-ver-2 RWT-C, seed 8. Best của B: 285 570 952 | `results/rwt_generic/best_sol/p33b_s8_C.sol` |
-| pla33810_10_unc_10_03 | **108 922 259** | opt-ver-2 base, seed 5. Best của B: 108 792 111 | `results/rwt_generic/best_sol/p33unc_s5_base.sol` |
-| pla33810_10_usw_10_03 | **100 674 588** | opt-ver-2 RWT-A, seed 5. Best của B: 100 502 505 | `results/rwt_generic/best_sol/p33usw_s5_A.sol` |
-| pla33810_10_bsc_01_03 | **37 095 996** | opt-ver-2 RWT-C, seed 10. Best của B: 37 005 258 | `results/rwt_generic/best_sol/p33cap_s10_C.sol` |
+| pla85900_10_usw_10_03 | **252 862 150** | polish offline (E3) trên `p85usw_s8_AB.sol`. Trước polish: 250 308 278 | `results/e3_polish_offline/best_sol/p85usw_s8_AB__full.sol` |
+| pla33810_10_bsc_10_03 | **289 772 839** | polish offline (E3) trên `p33b_s8_C.sol`. Trước polish: 286 193 625. Best của E8 (P1 s1): 288 523 310 | `results/e3_polish_offline/best_sol/p33b_s8_C__full.sol` |
+| pla33810_10_unc_10_03 | **109 938 859** | polish offline (E3) trên `p33unc_s5_base.sol`. Trước polish: 108 922 259. Best của E8 (P2 s10): 109 860 602 | `results/e3_polish_offline/best_sol/p33unc_s5_base__full.sol` |
+| pla33810_10_usw_10_03 | **101 691 058** | polish offline (E3) trên `p33usw_s5_A.sol`. Trước polish: 100 674 588. Best của E8 (P2 s8): 101 495 794 | `results/e3_polish_offline/best_sol/p33usw_s5_A__full.sol` |
+| pla33810_10_bsc_01_03 | **37 097 359** | polish offline (E3) trên `p33cap_s10_C.sol`. Trước polish: 37 095 996 | `results/e3_polish_offline/best_sol/p33cap_s10_C__full.sol` |
 
 **teacher-esaco mới chỉ được chạy trên bsc_10_03.** Các instance còn lại là kết quả của các solver cũ, vốn chỉ đạt 1–2 generation trong 900 s. Đây là chỗ dễ có cải thiện nhất.
 

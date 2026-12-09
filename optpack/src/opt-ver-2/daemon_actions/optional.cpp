@@ -30,7 +30,14 @@ void rwt_update_from_best(const State& s, double r_end, int iteration) {
             if ((double)items[k].profit / items[k].weight >= th) { shW[node] += items[k].weight; shP[node] += items[k].profit; }
         }
     }
-    if (params.rwt_adapt > 0 && r_end > 0) g_rwt_b_eff = r_end * (1.0 + params.rwt_adapt);
+    if (params.rwt_adapt > 0 && r_end > 0) {
+        // --rwt-mono 1: never lower the bound. Without it b_eff follows the incumbent's construction
+        // r_end both ways; a new best can only come from a route with r <= b_eff, so the bound can
+        // grow by at most a factor (1 + d) per update but shrink arbitrarily -> downward drift over
+        // many updates (E2 small instances, docs/experiment_plan.md).
+        const double b = r_end * (1.0 + params.rwt_adapt);
+        g_rwt_b_eff = (params.rwt_mono && g_rwt_b_eff > 0) ? max(g_rwt_b_eff, b) : b;
+    }
     g_rwt_updates++;
     fprintf(stderr, "[rwt-upd] it=%d best=%ld W=%ld theta*=%.6g r_end=%.6f b_eff=%.6f\n", iteration,
             (long)s.packing.totalProfit, (long)s.packing.totalWeight, g_rwt_theta, r_end, g_rwt_b_eff);
@@ -198,6 +205,9 @@ public:
                 ls_run(ant.state, params.local_search_flag);
                 auto t4 = chrono::high_resolution_clock::now();
                 ls_time += chrono::duration_cast<chrono::microseconds>(t4 - t3).count();
+#ifdef TOPK_PROBE
+                const long seed_before_pack = seed;   // surrogate replays the same theta/delta/gamma
+#endif
                 double post_ls_cost = ant.state.solution_cost();
                 auto t5 = chrono::high_resolution_clock::now();
 #ifdef SHADOW_VERIFY
@@ -219,9 +229,12 @@ public:
                         for (int i = 0; i + 1 < n; ++i) d += distance(s[i], s[i + 1]);
                         return d;
                     };
-                    const int* ps = &pre_seq[(size_t)a * MAX_CITIES];
-                    // approximate pack of the post-LS tour, RNG state saved/restored
+                    // pre-LS tour only exists with --prepack 1
+                    const long long pre_len = do_prepack ? tour_len(&pre_seq[(size_t)a * MAX_CITIES], pre_seq_size[a]) : -1;
+                    // surrogate pack of the post-LS tour: same RNG draw as the full pack
+                    // (seed_before_pack), state restored afterwards so the run is unchanged
                     long saved_seed = seed;
+                    seed = seed_before_pack;
                     g_pack_approx = true;
                     auto ta = chrono::high_resolution_clock::now();
                     static Packing apx;
@@ -230,7 +243,7 @@ public:
                     g_pack_approx = false;
                     seed = saved_seed;
                     fprintf(stderr, "[topk] it=%d ant=%d pre_len=%lld pre_n=%d pre=%.0f post_len=%lld post_n=%d post=%.0f apx=%ld apx_ms=%.1f full_ms=%.1f\n",
-                            iteration, a, tour_len(ps, pre_seq_size[a]), pre_seq_size[a], pre_ls_cost[a],
+                            iteration, a, pre_len, pre_seq_size[a], pre_ls_cost[a],
                             tour_len(ant.state.sequence, ant.state.sequenceSize), ant.state.sequenceSize, post_ls_cost,
                             apx.totalProfit, chrono::duration_cast<chrono::microseconds>(tb - ta).count() / 1000.0,
                             chrono::duration_cast<chrono::microseconds>(t5 - t4).count() / 1000.0);

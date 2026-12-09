@@ -11,6 +11,8 @@ Configs:
   acopp  benchmark/aco++ (acothop --mmas --tries 1 + per-(tsp,k,kp) tuned parameters)
   B02    opt-ver-2, --rwt-adapt 0.02 (default chosen in E1c)
   rwt0   opt-ver-2, --rwt-adapt 0     (diagnostic, plan: "try --rwt-adapt 0 on a TSP that loses")
+  P2     B02 + --polish 2 --polish-every 100 (E8 winner), reserve/max scaled from E8's 60 s / 30 s of 900 s:
+         --polish-reserve T/15 --polish-max T/30
 All configs of one (instance, seed) are queued back to back so they run concurrently.
 Afterwards every .sol is checked with thop_check.py -> out/check.txt; best .sol per instance -> best_sol/.
 env: NPROC (12), SEEDS (1-10), ONLY (comma list of instance-name prefixes), TSCALE (budget multiplier,
@@ -37,7 +39,7 @@ OPTV2_COMMON = "--ants 10 --localsearch 1 --prepack 0 --alpha 1 --beta 2 --rho 0
 TSPS = ["dsj1000", "a280", "pr107", "eil51"]          # longest budget first (load balance)
 KPS = ["bsc", "unc", "usw"]
 SETTINGS = [("A", 3, "01", "01"), ("B", 10, "10", "03")]
-CFGS = ["acopp", "B02", "rwt0"]
+CFGS = ["acopp", "B02", "rwt0", "P2"]
 
 
 def budget(tsp, k):
@@ -61,7 +63,8 @@ def cmdline(cfg, name, tsp, k, kp, T, seed, o):
         p = " ".join(f"{a} {v.strip()}" for a, v in PARAMS[f"{tsp}_{k:02d}_{kp}"].items())
         return (f"exec {ACOPP} --mmas --tries 1 --seed {seed} --time {T:.1f} --inputfile {inst(name)} "
                 f"--outputfile {o}.sol {p} --log > {o}.out 2> {o}.err")
-    extra = {"B02": "--rwt-adapt 0.02", "rwt0": "--rwt-adapt 0"}[cfg]
+    extra = {"B02": "--rwt-adapt 0.02", "rwt0": "--rwt-adapt 0",
+             "P2": f"--rwt-adapt 0.02 --polish 2 --polish-every 100 --polish-reserve {T / 15:.2f} --polish-max {T / 30:.2f}"}[cfg]
     return (f"ulimit -s unlimited; exec {OPTV2} --inputfile {inst(name)} --seed {seed} --time {T:.1f} {extra} "
             f"{OPTV2_COMMON} --outputfile {o}.sol > {o}.out 2> {o}.err")
 

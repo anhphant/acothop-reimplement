@@ -3,6 +3,7 @@
 #include "problem/thopproblem.cpp"
 #include "packing/packing.cpp"
 #include "aco.cpp"
+#include "ls/polish_aco.cpp"
 using namespace std;
 
 int main(int argc, char* argv[]) {
@@ -77,6 +78,11 @@ int main(int argc, char* argv[]) {
         else if (a == "--rwt-cap")                               p.rwt_cap = stoi(v);
         else if (a == "--rwt-theta")                             p.rwt_theta = stoi(v);
         else if (a == "--rwt-adapt")                             p.rwt_adapt = stod(v);
+        else if (a == "--rwt-mono")                              p.rwt_mono = stoi(v);
+        else if (a == "--polish")                                p.polish = stoi(v);
+        else if (a == "--polish-every")                          p.polish_every = stoi(v);
+        else if (a == "--polish-reserve")                        p.polish_reserve = stod(v);
+        else if (a == "--polish-max")                            p.polish_max_s = stod(v);
         else if (a == "--tries" || a == "--tours" || a == "--optimum" ||
                  a == "--q0" || a == "--elitistants" || a == "--rasranks" ||
                  a == "--dlb" || a == "--mmas" || a == "--as" || a == "--eas" ||
@@ -163,6 +169,11 @@ int main(int argc, char* argv[]) {
             fprintf(log_report_file, "--rwt-cap            %d\n", p.rwt_cap);
             fprintf(log_report_file, "--rwt-theta          %d\n", p.rwt_theta);
             fprintf(log_report_file, "--rwt-adapt          %.4f\n", p.rwt_adapt);
+            if (p.rwt_mono)   // printed only when on, so the default .sol.log stays unchanged (E0)
+                fprintf(log_report_file, "--rwt-mono           %d\n", p.rwt_mono);
+            if (p.polish)   // printed only when on, so --polish 0 keeps the .sol.log unchanged
+                fprintf(log_report_file, "--polish             %d (every %d, reserve %.1f s, max %.1f s)\n",
+                        p.polish, p.polish_every, p.polish_reserve, p.polish_max_s);
             fprintf(log_report_file, "--dlb                1\n");
             fprintf(log_report_file, "--as                 0\n");
             fprintf(log_report_file, "--eas                0\n");
@@ -219,6 +230,7 @@ int main(int argc, char* argv[]) {
         sp.t_cons += chrono::duration<double>(ct2 - ct1).count();
 #endif
         Optional.update_statistics(iteration);
+        if (params.polish == 2) polish_periodic(iteration);
 #ifdef STAT_PROF
         double q1 = sp_now();
 #endif
@@ -246,6 +258,7 @@ int main(int argc, char* argv[]) {
         iteration++;
     }
     log_debug("aco: stopping after ", iteration, " generations");
+    if (params.polish) polish_final(iteration - 1);
     printf("Generations: %d\nPacking calls: %lld\n", iteration - 1, g_pack_calls);
     fp_report();
 #ifdef STAT_PROF

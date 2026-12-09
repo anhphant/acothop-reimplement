@@ -15,7 +15,7 @@ import remote_run as R  # noqa: E402  (only for instance list / parsing; does no
 OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "out")
 R.OUT = OUT
 SEEDS = range(1, 11)
-CMP = ["B02", "rwt0"]
+CMP = ["B02", "rwt0", "P2"]
 
 
 def gens(tag, cfg):
@@ -85,12 +85,13 @@ for c in CMP:
     for r, ph in zip(rows, holm([r[c][2] for r in rows])):
         r[c + "_holm"] = ph
 
-print(f"| Instance | T (s) | n | ACO++ TB | iter best ACO++ p50 | gen B02 p50 | B02: Δ% | W/T/L | p | p_Holm | rwt0: Δ% | W/T/L | p |")
-print("|---|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|---|---:|")
+print(f"| Instance | T (s) | n | ACO++ TB | iter best ACO++ p50 | gen B02 p50 | B02: Δ% | W/T/L | p | p_Holm | rwt0: Δ% | W/T/L | p | P2: Δ% | W/T/L | p | p_Holm |")
+print("|---|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|---|---:|---:|---|---:|---:|")
 for r in rows:
-    b, z = r["B02"], r["rwt0"]
+    b, z, q = r["B02"], r["rwt0"], r["P2"]
     print(f"| {r['name']}{'' if r['complete'] else ' *'} | {r['T']:.0f} | {r['n']} | {r['aco']:,.0f} | {r['g_aco']:.0f} | {r['g_b']:.0f} "
-          f"| {b[0]:+.3f} | {b[1]} | {b[2]:.3f} | {r['B02_holm']:.3f} | {z[0]:+.3f} | {z[1]} | {z[2]:.3f} |")
+          f"| {b[0]:+.3f} | {b[1]} | {b[2]:.3f} | {r['B02_holm']:.3f} | {z[0]:+.3f} | {z[1]} | {z[2]:.3f} "
+          f"| {q[0]:+.3f} | {q[1]} | {q[2]:.3f} | {r['P2_holm']:.3f} |")
 
 print("\n**Gộp theo TSP (cặp seed × instance):**\n")
 print("| TSP | Config | cặp | Δ% TB | Δ% trung vị | W/T/L | p | instance kém có ý nghĩa (Holm < 0.05) |")
