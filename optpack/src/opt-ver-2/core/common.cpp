@@ -15,25 +15,18 @@ constexpr int MAX_ITEMS = 860000;
 constexpr int MAX_ANTS = 500;
 constexpr int MAX_KN = 100;
 
-#define IA 16807
-#define IM 2147483647
-#define AM (1.0/IM)
-#define IQ 127773
-#define IR 2836
-
 long seed = 1910;
 FILE* log_report_file = nullptr;
 
+// Park–Miller minimal standard generator (Schrage's method), as in aco++: uniform in (0, 1).
 double ran01(long *idum) {
-    long k;
-    double ans;
-
-    k = (*idum)/IQ;
+    constexpr long IA = 16807, IM = 2147483647, IQ = 127773, IR = 2836;
+    constexpr double AM = 1.0 / IM;
+    const long k = (*idum) / IQ;
     long temp = IA * (*idum - k * IQ) - IR * k;
-    if (temp < 0 ) temp += IM;
+    if (temp < 0) temp += IM;
     *idum = temp;
-    ans = AM * (*idum);
-    return ans;
+    return AM * (*idum);
 }
 
 chrono::steady_clock::time_point start_time = chrono::steady_clock::now();

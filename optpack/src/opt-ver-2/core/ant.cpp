@@ -4,22 +4,12 @@
 // ĐẦU VÀO:  Pheromone, knn[], RNG.  ĐẦU RA: state.sequence (lộ trình).
 // GỌI TỪ:   core/colony.cpp.  GỐC: bản chép trung thành ants.c của aco++ (realbench).
 
-#ifdef NG_SCAN
-#include "../reference/best_next_scan.cpp"
-#endif
-
 struct Ant {
     struct Memory {
         bool visited_components[MAX_CITIES];
-#ifdef NG_COUNTGRID
-        vector<int> cell_free;   // unvisited cities per nextGrid cell, for this ant
-#endif
 
         void reset(int n) {
             memset(visited_components, 0, n);
-#ifdef NG_COUNTGRID
-            cell_free = nextGrid.cell_total;
-#endif
         }
 
         bool visited(int id) const {
@@ -28,9 +18,6 @@ struct Ant {
 
         void visit(int id) {
             visited_components[id] = true;
-#ifdef NG_COUNTGRID
-            if (id < nCities) --cell_free[nextGrid.cell_of[id]];
-#endif
         }
     };
 
@@ -59,7 +46,6 @@ struct Ant {
     void visit_component(const Component& component) {
         state.sequence[state.sequenceSize++] = component.id;
         memory.visit(component.id);
-        NGP(ngp.steps++; if (component.id == nCities - 1) { ngp.tours++; ngp.tour_len += state.sequenceSize; });
         SP(tr.visited(component.id == nCities - 1, state.sequenceSize));
     }
 
@@ -74,16 +60,7 @@ struct Ant {
     void choose_best_next() {
         const Component& current = componentList[state.sequence[state.sequenceSize - 1]];
         // Special arcs + nearest base arc instead of the O(n) scan (opt-time.md §1.1).
-        NGP(ngp.on_fallback(state.sequenceSize, nCities));
-#ifdef NG_COUNTGRID
-        ng_cell_free = memory.cell_free.data();
-#endif
-#ifdef NG_SCAN
-        int next_city = best_next_scan(current.id, memory.visited_components);   // survey: the old O(n) scan
-        if (next_city == nCities + 1) next_city = -1;
-#else
         int next_city = Pheromone.best_next(current.id, memory.visited_components);
-#endif
         if (next_city < 0) {
             // every real city is visited, the destination included: the route would have ended
             // before this step (termination_condition), so this cannot happen. The old code indexed

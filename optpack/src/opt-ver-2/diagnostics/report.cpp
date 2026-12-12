@@ -8,14 +8,12 @@
 // ---- per-generation lines (always on) ----
 void log_generation_construction(int iteration, double construction_ms) {
     fprintf(stderr, "[prof] it=%d construction=%.1fms\n", iteration, construction_ms);
-    NGP(ngp.ms_construction += construction_ms; ngp.generations = iteration);
     fprintf(stderr, "[prof] it=%d best_next calls=%lld backup_hit=%lld ring=%lld ring_cells=%lld none=%lld\n",
             iteration, nextGrid.calls, nextGrid.hit_backup, nextGrid.ring_calls, nextGrid.ring_cells, nextGrid.none);
     nextGrid.calls = nextGrid.hit_backup = nextGrid.ring_calls = nextGrid.ring_cells = nextGrid.none = 0;
 }
 void log_generation_pack_ls(int iteration, double pack_us, double ls_us) {
     fprintf(stderr, "[prof] it=%d pack=%.1fms ls=%.1fms\n", iteration, pack_us / 1000.0, ls_us / 1000.0);
-    NGP(ngp.ms_pack += pack_us / 1000.0; ngp.ms_ls += ls_us / 1000.0);
 }
 
 #ifdef STAT_PROF

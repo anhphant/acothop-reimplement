@@ -335,7 +335,6 @@ public:
     //   base arcs (all others, pheromone == base): nearest valid city from
     //     nextGrid (backup list, then exact grid search).
     int best_next(int i, const bool* visited) {
-        NGP(auto t_bn = chrono::steady_clock::now());
         if (++stamp == INT_MAX) {
             for (int j = 0; j <= n; ++j) mark[j] = 0;
             stamp = 1;
@@ -372,9 +371,8 @@ public:
             }
         }
         // 4. base arcs: nearest valid non-special city.
-        int jb = nextGrid.nearest(i, visited, mark, stamp, ng_cell_free);
+        int jb = nextGrid.nearest(i, visited, mark, stamp);
         if (jb >= 0) consider(jb, pow((double)base, params.alpha1) * heuristic_ij(i, jb));
-        NGP(if (jb >= 0 && bj == jb) ngp.base_wins++; ngp.ns_best_next += ng_ns_since(t_bn));
         return bj;
     }
 

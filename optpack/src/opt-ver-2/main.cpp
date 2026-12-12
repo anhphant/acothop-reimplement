@@ -55,7 +55,6 @@ int main(int argc, char* argv[]) {
     if (params.polish) polish_final(iteration - 1);
 
     print_run_summary(iteration - 1);
-    NGP(ng_report(iteration - 1));
     write_solution(params.outputfile, solver.best_solution);
     return 0;
 }
