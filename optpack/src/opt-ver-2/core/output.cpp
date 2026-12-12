@@ -1,4 +1,4 @@
-// LÀM GÌ:   cuối run: in tóm tắt (số generation, thống kê fast path / đo đạc, lời giải tốt nhất)
+// LÀM GÌ:   cuối run: in tóm tắt (số generation, đo đạc của pack và thời gian từng pha, lời giải tốt nhất)
 //           và ghi lời giải ra file .sol theo định dạng của checker (thop_check.py):
 //           dòng 1 = các thành phố có nhặt đồ theo thứ tự đi, dòng 2 = mọi món đồ được nhặt (id từ 1).
 // GỌI TỪ:   main.cpp.
@@ -7,8 +7,8 @@
 // improvement is not a new "found" event: it is reported in the [polish] lines.
 void print_run_summary(int generations) {
     printf("Generations: %d\nPacking calls: %lld\n", generations, g_pack_calls);
-    fp_report();
-    SP(stat_print_report());
+    print_pack_report();
+    print_phase_report(g_pol.secs);
 
     cout << "end try 0 \n\n";
     printf("try          0,        best %10ld,        found at iteration %10d,        found at time %10.2f\n\n",

@@ -205,5 +205,4 @@ void two_opt_first(long int* tour, long int t_size) {
     for (long int i = 0; i < n; i++) tour[i] = ls.city_of[tour[i]];   // nút → thành phố
     if (tour[0] != 0 || tour[1] == LS_N - 1) rotate_tour(tour, n);
     tour[n] = tour[0];
-    SP(g_ls_last_exch = ls.exchanges);
 }

@@ -43,19 +43,15 @@ g++ -std=c++17 -O2 -Wl,--stack,1073741824 -o optv2.exe optpack/src/opt-ver-2/mai
 
 Trên Linux, chạy `ulimit -s unlimited` (hoặc một giá trị đủ lớn) trước khi chạy, với các instance từ pla33810 trở lên.
 
-**Cờ biên dịch tùy chọn**, dùng để đo hoặc kiểm chứng; khi chạy thật thì không cần:
+**Chỉ có một bản build.** Từ 12/12/2026 code không còn `#ifdef` hay cờ `-D...` nào (`refactor_plan_noifdef.md`; bản cũ ở tag `optv2-last-ifdef`). Thay vào đó:
 
-| Cờ | Tác dụng |
+| Muốn | Dùng |
 |---|---|
-| `-DNO_SDS` | Tắt cận Σ d/s² (§3.4). Lời giải giống hệt, chỉ chậm hơn |
-| `-DNEXT_VERIFY` | So `choose_best_next` dùng lưới với cách quét O(n) (`reference/best_next_scan.cpp`), lệch thì abort |
-| `-DPACK_VERIFY` | So mọi lần `pack()` với `reference/pack_reference.cpp` (greedy không có cận, tính lại toàn bộ thời gian), lệch thì abort. Chậm, chỉ dùng trên instance nhỏ |
-| `-DPHE_VERIFY` | So đường đọc pheromone nhanh với đường đọc cũ, lệch thì abort |
-| `-DSTAT_PROF` | Phân rã runtime (construction, LS, pack) và counter cho từng ant: lý do kết thúc construction, đường chọn thành phố, nội bộ `pack()` |
-| `-DNO_FASTPATH` | Tắt all-items fast path, chỉ dùng `greedy_pack()`. Lời giải giống hệt |
-| `-DFP_VERIFY` | Mỗi lần fast path hit thì chạy lại `greedy_pack()` từ cùng seed và so plan, profit, weight, time |
-
-Code đo đạc nằm trong `diagnostics/` (macro `SP(...)`, `PK_INC`, `PK_TIMER`), code kiểm chứng trong `tests/verify_hooks.cpp` (macro `VERIFY_xxx(...)`); khi không bật cờ, các macro này rỗng. Các cờ cũ `-DPACK_RANK`, `-DOLD_SORT`, `-DSTD_SORT_IDX`, `-DTOPK_PROBE` đã bị xóa (2026-12-11, xem `refactor_plan.md`). Kiểm "không đổi lời giải" bằng `tests/golden.sh <thư_mục_ra> [cờ g++]`.
+| Ablation: tắt cận Σ d/s² (§4.4) | `--sds 0`. Lời giải giống hệt, chỉ chậm hơn |
+| Ablation: tắt all-items fast path (§4.7) | `--fastpath 0`. Lời giải giống hệt |
+| Kiểm "không đổi lời giải" sau khi sửa code | `tests/golden.sh <thư_mục_ra> [cờ g++]`: 9 cấu hình, so với lần chạy trước; tự kiểm `--sds 0` và `--fastpath 0` cho cùng dấu vân tay |
+| Kiểm bản nhanh == bản định nghĩa | `tests/check.sh <thư_mục_ra>` (chương trình `tests/check_main.cpp`): pack so với `reference/pack_reference.cpp`, fast path so với `greedy_pack()`, có/không cận Σd/s², `best_next` so với quét O(n), đọc pheromone nhanh so với tra cứu thẳng, tour NN so với quét O(n²), trạng thái cập nhật dần của station LS. Thay các cờ `-D*_VERIFY` cũ |
+| Đo | Luôn bật: dòng `[prof]` mỗi generation (stderr), `[fp]`, `[pack]`, `[stat]` cuối run (stdout); code ở `diagnostics/` |
 
 Giới hạn cứng nằm trong `core/common.cpp`: `MAX_CITIES = 86000`, `MAX_ITEMS = 860000`, `MAX_KN = 100`, `MAX_ANTS = 500`. Các giá trị này đủ cho pla85900_10.
 
@@ -125,9 +121,9 @@ core/solver.cpp                   mỗi generation: 2-opt + pack từng kiến, 
 core/setup.cpp                    ACOinit(): kNN, tour NN khởi tạo, τ0, đàn kiến; termination_criterion()
 core/output.cpp                   tóm tắt cuối run, ghi .sol
 extensions/polish/                station_ls.cpp (đánh bóng lộ trình theo trạm), polish_aco.cpp (--polish)
-reference/                        bản chậm, dễ đọc: pack_reference.cpp, best_next_scan.cpp
-diagnostics/                      profiler.cpp (macro SP/PP), report.cpp (mọi thứ in ra để đo)
-tests/                            golden.sh, verify_hooks.h/.cpp (-D*_VERIFY)
+reference/                        bản chậm, dễ đọc: pack_reference.cpp, best_next_scan.cpp, nn_tour_scan.cpp (chỉ tests dùng)
+diagnostics/                      profiler.cpp (pack_stats, phase_times, ScopedTimer), report.cpp (mọi thứ in ra để đo)
+tests/                            golden.sh (không đổi lời giải), check.sh + check_main.cpp (bản nhanh == bản định nghĩa)
 tools/                            gapcert_main.cpp (E12), polish_main.cpp (E3)
 ```
 
@@ -168,7 +164,7 @@ Kết quả trên pla85900: greedy giảm từ 58.8 s xuống 10.4 s.
 
 Bỏ lượt pack trước LS. Đây là thay đổi **duy nhất làm đổi quỹ đạo**: số lần pack giảm một nửa và số generation tăng khoảng ×1.75. Trên pla85900 bsc với 6 seed, profit +0.12 %, thắng 4/6 seed (Wilcoxon p = 0.31).
 
-### 4.4 Cận Σ d/s² (`core/packing.cpp`, phần `#ifndef NO_SDS`)
+### 4.4 Cận Σ d/s² (`core/packing.cpp`, phần `sds` của `StationRoute`; tắt bằng `--sds 0`)
 
 - Cây Fenwick `fen_A` giữ `A[q] = d_q / s_q²`, với s_q là tốc độ tại lần tính chính xác gần nhất.
 - `dW` (`load_since_A`) là khối lượng đã nhận kể từ lần đó.
@@ -191,9 +187,9 @@ Khóa double được đổi sang uint64 có giữ thứ tự, gộp −0.0 vào
 
 Sort nhanh hơn ×2.7–2.9. Trong 900 s trên pla33810, số generation tăng +59 % (bsc), +10 % (unc), +21 % (usw) so với bản chỉ có 4.3.
 
-### 4.6 Instrumentation `-DSTAT_PROF`
+### 4.6 Instrumentation (cờ `-DSTAT_PROF` cũ, đã bỏ 12/12/2026)
 
-- Đo runtime theo từng khâu và hiệu quả của từng ant, không đổi lựa chọn hay luồng RNG.
+- Đo runtime theo từng khâu và hiệu quả của từng ant, không đổi lựa chọn hay luồng RNG. Phần thống kê từng ant đã xong việc và đã bỏ (tag `optv2-last-ifdef`); bộ đếm của pack và thời gian từng pha nay luôn bật (`diagnostics/`).
 - Kết luận chính (đợt 2, 7 372 ant):
   - với ant có t_all/T > 1.3, `pack()` chiếm 54 % thời gian pack;
   - khoảng một nửa số route đủ ngắn để lấy hết items;
@@ -210,7 +206,7 @@ Sort nhanh hơn ×2.7–2.9. Trong 900 s trên pla33810, số generation tăng +
   - tiêu chí chấp nhận: `t ≤ maxTime` và `W ≤ C`, đúng như `thop_check.py` (trước 2026-12-11 là `!(t − 1e-9 > maxTime)`).
 - **Nếu feasible:** trả plan lấy toàn bộ items và tiêu thụ đúng 3·ptries lần `ran01` như `greedy_pack`, nên luồng RNG không đổi.
 - **Nếu không feasible:** gọi `greedy_pack()` nguyên vẹn.
-- **Kiểm chứng:** với `-DFP_VERIFY`, 298/298 hit khớp plan, profit, weight và Δt = 0. Run 900 s cho cùng `.sol`.
+- **Kiểm chứng:** `tests/check.sh` so mọi hit với `greedy_pack()` từ cùng seed (trước đây cờ `-DFP_VERIFY`: 298/298 hit khớp plan, profit, weight và Δt = 0; run 900 s cho cùng `.sol`). Tắt để so sánh: `--fastpath 0`.
 
 ### 4.8 Đã xóa: RWT và fixed tour
 

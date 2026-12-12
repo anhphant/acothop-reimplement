@@ -18,7 +18,6 @@ struct State {
 
     double solution_cost() {
         packing = pack_items(sequence, sequenceSize);
-        SP(pk.c_copy += pk_tsc() - g_pk_end_tsc);
         return packing.totalProfit;
     }
     void restart() {

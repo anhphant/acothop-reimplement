@@ -24,15 +24,12 @@ struct Ant {
     State state;
     Memory memory;
 
-    AntTrace tr;   // construction trace for -DSTAT_PROF (empty otherwise); no effect on choices or RNG
-
     /*------------------------------------------------------------*/
 
     void initialize(int numberOfComponents) {
         state.sequenceSize = 0;
         memory.reset(numberOfComponents);
         memory.visit(nCities);   // dummy node (id == nCities) is never a candidate
-        SP(tr.reset());
     }
 
     bool termination_condition() const {
@@ -46,7 +43,6 @@ struct Ant {
     void visit_component(const Component& component) {
         state.sequence[state.sequenceSize++] = component.id;
         memory.visit(component.id);
-        SP(tr.visited(component.id == nCities - 1, state.sequenceSize));
     }
 
     double transition_score(const Component& from, const Component& to) const {
@@ -68,7 +64,6 @@ struct Ant {
             log_debug("ant: no unvisited city left at step ", state.sequenceSize, " (cannot happen)");
             abort();
         }
-        SP(tr.choice(4));
         visit_component(componentList[next_city]);
     }
 
@@ -88,7 +83,6 @@ struct Ant {
         if (next_city == nCities + 1)
             choose_best_next();
         else {
-            SP(tr.choice(3));
             visit_component(componentList[next_city]);
         }
     }
@@ -106,7 +100,6 @@ struct Ant {
 
         // Start node
         if (state.sequenceSize == 0) {
-            SP(tr.choice(0));
             visit_component(componentList[0]);
             return;
         }
@@ -146,9 +139,6 @@ struct Ant {
             return;
         }
         int help = knn[current.id][i];
-        SP(int nfree = 0;
-           for (int k = 0; k < NN_ANTS; ++k) if (!memory.visited(knn[current.id][k])) nfree++;
-           tr.choice(1, i, nfree, prob_ptr[i] / sum_prob));
         visit_component(componentList[help]);
     }
 };

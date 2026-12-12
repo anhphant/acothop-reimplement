@@ -299,10 +299,7 @@ int main(int argc, char* argv[]) {
             if (packs_left > 0) { --packs_left; check_pack(s.sequence, s.sequenceSize, where("", gen, a)); }
             check_fastpath_and_sds(s.sequence, s.sequenceSize, where("", gen, a));
         }
-        Pheromone.pheromone_evaporation();
-        solver.deposit_pheromone(gen);
-        solver.restart_if_stagnant(gen);
-        Pheromone.prepare_next_generation();
+        solver.update_pheromone(gen);
         PheromoneCheck::sample(gen);
     }
     check_station_ls(solver.best_solution);

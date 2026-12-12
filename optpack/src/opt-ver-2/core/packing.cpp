@@ -98,7 +98,6 @@ static int tour_items[MAX_ITEMS];         // các món trên lộ trình, chỉ 
 static ItemScore item_scores[MAX_ITEMS];
 
 static int prepare_route(const int* tour, int L, double& route_length) {
-    PK_TIMER(c_collect);
     const int dest = tour[L - 1];
     for (int i = 0; i < L; ++i) {
         const int u = tour[i];
@@ -132,28 +131,24 @@ static int prepare_route(const int* tour, int L, double& route_length) {
 // ============================================================================================
 static void score_and_sort_items(const int* tour, int L, int n_items, double route_length,
                                  double theta, double delta, double gamma) {
-    {
-        PK_TIMER(c_score);
-        if (useLogScore) {
-            for (int it = 0; it < n_items; ++it) {
-                const int j = tour_items[it];
-                const int c = cityIdToNodeIdx[items[j].city];
-                item_scores[it] = {delta * logWeight[j] + gamma * log_d_end[c] - theta * logProfit[j], j};
-            }
-        } else {
-            for (int i = 0; i < L; ++i) {
-                const int u = tour[i];
-                pow_d_end[u] = pow(max(route_length - dist_along[u], 1e-12), gamma);
-            }
-            for (int it = 0; it < n_items; ++it) {
-                const int j = tour_items[it];
-                const int c = cityIdToNodeIdx[items[j].city];
-                item_scores[it] = {-pow((double)items[j].profit, theta) /
-                                   (pow((double)items[j].weight, delta) * pow_d_end[c]), j};
-            }
+    if (useLogScore) {
+        for (int it = 0; it < n_items; ++it) {
+            const int j = tour_items[it];
+            const int c = cityIdToNodeIdx[items[j].city];
+            item_scores[it] = {delta * logWeight[j] + gamma * log_d_end[c] - theta * logProfit[j], j};
+        }
+    } else {
+        for (int i = 0; i < L; ++i) {
+            const int u = tour[i];
+            pow_d_end[u] = pow(max(route_length - dist_along[u], 1e-12), gamma);
+        }
+        for (int it = 0; it < n_items; ++it) {
+            const int j = tour_items[it];
+            const int c = cityIdToNodeIdx[items[j].city];
+            item_scores[it] = {-pow((double)items[j].profit, theta) /
+                               (pow((double)items[j].weight, delta) * pow_d_end[c]), j};
         }
     }
-    PK_TIMER(c_sort);
     radix_sort_scores(item_scores, n_items);
 }
 
@@ -290,8 +285,7 @@ struct StationRoute {
 
     // Dựng lại A = Σ d_q / v_q² từ trạng thái chính xác hiện tại. O(L).
     void rebuild_A() {
-        SP(pk.rebuild_n++; pk.rebuild_len += L);
-        PK_TIMER(c_rebuild);
+        pack_stats.rebuild_n++; pack_stats.rebuild_len += L;
         for (int i = 1; i <= L; ++i) fen_A.f[i] = 0.0;
         long load = 0; A_total = 0;
         for (int q = head; q >= 0; q = station_next[q]) {
@@ -308,7 +302,7 @@ struct StationRoute {
     // (dW = load_since_A), nên với A_after = Σ_{q sau p} d_q / v_q²:
     //   ν·w·A_after ≤ phần (b) ≤ ν·w·A_after · s² / ((s − ν dW)(s − ν(dW + w))),  s = slowest.
     void sds_bounds(const Candidate& c, double& lo, double& hi) const {
-        PK_INC(sds_n);
+        ++pack_stats.sds_n;
         double A_after;
         if (c.new_station) {
             const double sn = seg_speed[c.next_pos];
@@ -334,20 +328,19 @@ struct StationRoute {
     bool tighten_with_sds(const Candidate& c, double cheap_hi, double& lo, double& hi) const {
         double lo2, hi2;
         sds_bounds(c, lo2, hi2);
-        if (time_lo + lo2 > REJ) { PK_INC(lb2_skip); return false; }
+        if (time_lo + lo2 > REJ) { ++pack_stats.lb2_skip; return false; }
         hi = min(cheap_hi, hi2); lo = max(lo, lo2);
         return true;
     }
 
     // Tính lại chính xác time_after/load_after từ trạm cũ nhất bị lỗi thời đến đích.
     void refresh_times() {
-        SP(pk.recomp_n++);
-        PK_TIMER(c_recomp);
+        pack_stats.recomp_n++;
         const int d = first_stale, pv = station_prev[d];
         double t = (pv < 0) ? 0.0 : time_after[pv];
         long load = (pv < 0) ? 0 : load_after[pv];
         for (int q = d; q >= 0; q = station_next[q]) {
-            PK_INC(recomp_len);
+            ++pack_stats.recomp_len;
             const double speed = maxSpeed - nu * load;
             t += seg_len[q] / speed;
             load += load_at[tour[q]];
@@ -378,8 +371,7 @@ struct StationRoute {
     // Tính chính xác T sau khi thêm món (đã link và đã cộng load_at). Nếu kịp giờ thì ghi nhận
     // thời gian mới của các trạm từ p đến đích và trả true.
     bool exact_check(const Candidate& c) {
-        SP(pk.exact_n++);
-        PK_TIMER(c_exact);
+        pack_stats.exact_n++;
         const int p = c.pos;
         double t; long load; int start;
         if (c.new_station) {
@@ -392,17 +384,17 @@ struct StationRoute {
             start = station_next[p];
         }
         for (int q = start; q >= 0; q = station_next[q]) {
-            PK_INC(exact_len);
+            ++pack_stats.exact_len;
             const double speed = maxSpeed - nu * load;
             t += seg_len[q] / speed;
-            if (t > maxTime) { PK_INC(exact_rej); return false; }   // luật của thop_check.py: T ≤ maxTime
+            if (t > maxTime) { ++pack_stats.exact_rej; return false; }   // luật của thop_check.py: T ≤ maxTime
             // (sds) độ trễ so với lịch cũ chỉ tăng dọc tour, nên T cuối ≥ time_exact + độ trễ hiện tại
-            if (sds && q != p && time_exact + (t - time_after[q]) > REJ) { PK_INC(exact_rej); return false; }
+            if (sds && q != p && time_exact + (t - time_after[q]) > REJ) { ++pack_stats.exact_rej; return false; }
             load += load_at[tour[q]];
             new_time_after[q] = t;
             new_load_after[q] = load;
         }
-        PK_INC(exact_acc);
+        ++pack_stats.exact_acc;
         time_exact = t; time_hi = t; time_lo = t;
         if (!c.new_station) load_after[p] += c.w;
         for (int q = start; q >= 0; q = station_next[q]) {
@@ -438,7 +430,7 @@ struct StationRoute {
     bool try_add(int j, long load) {
         Candidate c = locate(j);
         double lo = cheap_lower(c);
-        if (time_lo + lo > maxTime + TIME_EPS) { PK_INC(lb_skip); return false; }
+        if (time_lo + lo > maxTime + TIME_EPS) { ++pack_stats.lb_skip; return false; }
         const double cheap_hi = cheap_upper(c, load + c.w);
         double hi = cheap_hi;
         if (sds && time_hi + cheap_hi > SAFE && !tighten_with_sds(c, cheap_hi, lo, hi)) return false;
@@ -457,14 +449,14 @@ struct StationRoute {
         if (!sure) {   // cận dưới cổ điển: đi vòng ở v_max và mang w suốt quãng còn lại đến đích ở v_max
             const double slack = maxTime - time_exact;
             const double min_dt = c.detour * (1.0 / maxSpeed) + (c.w * dist_to_dest[c.city]) * (nu / (maxSpeed * maxSpeed));
-            if (min_dt > slack + TIME_EPS) { PK_INC(mindt_skip); return false; }
+            if (min_dt > slack + TIME_EPS) { ++pack_stats.mindt_skip; return false; }
         }
 
-        if (c.new_station) { PK_INC(newst); link(c); }
+        if (c.new_station) { ++pack_stats.new_station; link(c); }
         load_at[c.city] += c.w;
         bool ok = true;
         if (sure) {
-            PK_INC(fast);
+            ++pack_stats.fast;
             time_hi += hi; time_lo += lo;
             if (c.pos < first_stale) first_stale = c.pos;   // thời gian của các trạm từ p trở đi đã cũ
         } else {
@@ -485,16 +477,15 @@ static int picked_items[MAX_ITEMS], best_picked_items[MAX_ITEMS];
 struct GreedyResult { long profit = 0, weight = 0; int n_picked = 0; };
 
 static GreedyResult greedy_fill(const int* tour, int L, int n_items) {
-    PK_TIMER(c_greedy);
     static StationRoute route;
     route.start(tour, L);
     GreedyResult g;
     for (int k = 0; k < n_items; ++k) {
         const int j = item_scores[k].idx;
-        if (g.weight + items[j].weight > capacity) { PK_INC(cap_skip); continue; }
-        PK_INC(tried);
+        if (g.weight + items[j].weight > capacity) { ++pack_stats.cap_skip; continue; }
+        ++pack_stats.tried;
         if (!route.try_add(j, g.weight)) continue;
-        PK_INC(accepted);
+        ++pack_stats.accepted;
         g.profit += items[j].profit;
         g.weight += items[j].weight;
         picked_items[g.n_picked++] = j;
@@ -506,15 +497,14 @@ static GreedyResult greedy_fill(const int* tour, int L, int n_items) {
 long long g_pack_calls = 0;
 static Packing greedy_pack(const int* tour, int tourLen) {
     ++g_pack_calls;
-    SP(pk.calls++);
-    PK_TIMER(c_total);
+    ++pack_stats.greedy_calls;
     double route_length;
     const int n_items = prepare_route(tour, tourLen, route_length);
-    SP(pk.items_avail += n_items; g_pk_last_avail = n_items);
+    pack_stats.items_avail += n_items;
 
     GreedyResult best;
     for (int attempt = 0; attempt < packParams.ptries; attempt++) {
-        SP(pk.attempts++);
+        ++pack_stats.attempts;
         double theta = ran01(&seed), delta = ran01(&seed), gamma = ran01(&seed);
         const double sum = theta + delta + gamma;
         theta /= sum; delta /= sum; gamma /= sum;
@@ -532,7 +522,6 @@ static Packing greedy_pack(const int* tour, int tourLen) {
     for (int q = 0; q < best.n_picked; ++q) plan.picked[best_picked_items[q]] = true;
     plan.totalProfit = best.profit;
     plan.totalWeight = best.weight;
-    SP(g_pk_last_sel = best.n_picked);
     return plan;
 }
 
@@ -543,13 +532,6 @@ static Packing greedy_pack(const int* tour, int tourLen) {
 // bỏ qua toàn bộ việc tính điểm, sắp xếp, tham lam. Vẫn rút 3·ptries số ngẫu nhiên như greedy_pack
 // để dãy số ngẫu nhiên về sau không đổi. Kiểm chứng: tests/check.sh. Tắt để so sánh: --fastpath 0.
 // ============================================================================================
-struct FastPathStat {
-    long long calls = 0, hits = 0, fallback = 0, fb_cap = 0, fb_time = 0;
-    long long hit_items = 0, check_cities = 0;
-    double t_check_hit = 0, t_check_fb = 0, t_fill = 0, t_full_fb = 0, t_total = 0;
-} fp;
-static inline double fp_now() { return chrono::duration<double>(chrono::steady_clock::now().time_since_epoch()).count(); }
-
 // 0 = khả thi, 1 = quá tải, 2 = trễ giờ. Cùng mô hình trạm và cùng phép tính với greedy_pack.
 static int fits_if_take_everything(const int* tour, int tourLen, long long& W, long long& P, double& t) {
     const int dest = tour[tourLen - 1];
@@ -561,13 +543,13 @@ static int fits_if_take_everything(const int* tour, int tourLen, long long& W, l
         const long long cw = cityW[u];
         if (cw == 0 && u != dest) continue;                // không phải trạm
         t += distance(prev_station, u) / (maxSpeed - nu * load);
-        if (t > maxTime) { fp.check_cities += i + 1; return 2; }   // t chỉ tăng thêm
+        if (t > maxTime) { pack_stats.fp_check_cities += i + 1; return 2; }   // t chỉ tăng thêm
         W += cw; P += cityP[u];
-        if (W > capacity) { fp.check_cities += i + 1; return 1; }
+        if (W > capacity) { pack_stats.fp_check_cities += i + 1; return 1; }
         load = (long)W;
         prev_station = u;
     }
-    fp.check_cities += tourLen;
+    pack_stats.fp_check_cities += tourLen;
     return 0;
 }
 
@@ -583,45 +565,22 @@ static Packing take_everything(const int* tour, int tourLen, long long W, long l
     plan.totalProfit = (long)P;
     plan.totalWeight = (long)W;
     for (int a = 0; a < packParams.ptries; ++a) { ran01(&seed); ran01(&seed); ran01(&seed); }
-    fp.hit_items += n;
-    SP(pk.calls++; pk.items_avail += n; g_pk_last_avail = (int)n; g_pk_last_sel = (int)n);
+    pack_stats.fp_hit_items += n;
     return plan;
 }
 
 Packing pack_items(const int* tour, int tourLen) {
-    const double t0 = fp_now();
-    fp.calls++;
-    double t1 = t0;
+    ++pack_stats.calls;
     if (packParams.fastpath) {
         long long W, P; double t_all;
         const int r = fits_if_take_everything(tour, tourLen, W, P, t_all);
-        t1 = fp_now();
         if (r == 0) {
-            fp.hits++; fp.t_check_hit += t1 - t0;
+            ++pack_stats.fp_hits;
             ++g_pack_calls;
-            Packing plan = take_everything(tour, tourLen, W, P);
-            const double t2 = fp_now();
-            fp.t_fill += t2 - t1; fp.t_total += t2 - t0;
-            SP(g_pk_end_tsc = pk_tsc());
-            return plan;
+            return take_everything(tour, tourLen, W, P);
         }
-        fp.fallback++; (r == 1 ? fp.fb_cap : fp.fb_time)++;
-        fp.t_check_fb += t1 - t0;
+        ++pack_stats.fp_fallback;
+        ++(r == 1 ? pack_stats.fp_fb_cap : pack_stats.fp_fb_time);
     }
-    Packing plan = greedy_pack(tour, tourLen);
-    const double t2 = fp_now();
-    fp.t_full_fb += t2 - t1; fp.t_total += t2 - t0;
-    SP(g_pk_end_tsc = pk_tsc());
-    return plan;
-}
-
-void fp_report() {
-    printf(packParams.fastpath ? "[fp] mode=ON\n" : "[fp] mode=OFF (baseline: pack_full only)\n");
-    printf("[fp] pack() calls=%lld hits=%lld (%.1f %%) fallback=%lld (capacity=%lld time=%lld)\n",
-           fp.calls, fp.hits, fp.calls ? 100.0 * fp.hits / fp.calls : 0.0, fp.fallback, fp.fb_cap, fp.fb_time);
-    printf("[fp] check time: hits %.4f s, fallbacks %.4f s, cities scanned %lld\n",
-           fp.t_check_hit, fp.t_check_fb, fp.check_cities);
-    printf("[fp] fill (all-items plan + RNG skip): %.4f s for %lld items\n", fp.t_fill, fp.hit_items);
-    printf("[fp] pack_full() time on fallback (or all, if OFF) calls: %.3f s\n", fp.t_full_fb);
-    printf("[fp] total pack() time: %.3f s\n", fp.t_total);
+    return greedy_pack(tour, tourLen);
 }

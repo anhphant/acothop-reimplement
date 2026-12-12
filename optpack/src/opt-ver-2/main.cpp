@@ -2,7 +2,7 @@
 // Build: g++ -std=c++17 -O2 [-Wl,--stack,1073741824 on Windows] -o optv2 main.cpp
 // This file is the table of contents: the modules below are compiled as one unit, in this order.
 #include <bits/stdc++.h>
-#include "core/common.cpp"            // array limits, RNG, clock, log_debug (+ diagnostics)
+#include "core/common.cpp"            // array limits, RNG, clock, log_debug (+ measurement counters)
 #include "core/config.cpp"            // command-line parameters
 #include "core/instance.cpp"          // cities, items, distances, kNN
 #include "core/packing.cpp"           // choose the items for a fixed route
@@ -30,7 +30,6 @@ int main(int argc, char* argv[]) {
     packInit();                           // item lists per city
     ACOinit();                            // kNN, initial solution (NN tour + 2-opt + pack), pheromone, ants
     Pheromone.compute_heuristic();        // distance part of the ants' preference, once
-    SP(pk_calibrate(); pk = PackStat{});  // -DSTAT_PROF: profile only the main loop
 
     start_time = chrono::steady_clock::now();   // initialization is outside the time budget (like aco++)
     Pheromone.compute_total_information();
@@ -44,10 +43,7 @@ int main(int argc, char* argv[]) {
         solver.build_routes(iteration);                                   // 1. every ant draws a route
         solver.evaluate_ants(iteration);                                  // 2-4. 2-opt, pack, keep the best
         if (params.polish == 2) polish_periodic(iteration);               //      polish the best (default)
-        SP_TIMED(t_evap, Pheromone.pheromone_evaporation());              // 5. old trails fade
-        SP_TIMED(t_daemon, solver.deposit_pheromone(iteration));          // 5. reinforce a good solution
-        SP_TIMED(t_search_ctl, solver.restart_if_stagnant(iteration));    // 6. restart if the colony is stuck
-        SP_TIMED(t_total_info, Pheromone.prepare_next_generation());
+        solver.update_pheromone(iteration);                               // 5-6. evaporate, deposit, restart if stuck
         iteration++;
     }
     log_debug("aco: stopping after ", iteration, " generations");

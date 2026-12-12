@@ -58,7 +58,6 @@ public:
         Colony.ants_build_routes();
         auto t2 = chrono::high_resolution_clock::now();
         log_generation_construction(iteration, chrono::duration_cast<chrono::microseconds>(t2 - t1).count() / 1000.0);
-        SP(sp.t_cons += chrono::duration<double>(t2 - t1).count());
     }
 
     // One generation, steps 2-4: shorten every ant's route with 2-opt, pack its items, keep the
@@ -72,9 +71,8 @@ public:
         for (int a = 0; a < Colony.antsCount; ++a) {
             Ant& ant = Colony.ants[a];
             if (ant.state.sequenceSize == 0) continue;
-            SP(stat_ant_before_ls(ant, pre_ls_cost[a], do_prepack));
             const double cost = (params.local_search_flag > 0)
-                ? shorten_and_pack_ant(iteration, a, do_prepack, pack_time, ls_time) : pre_ls_cost[a];
+                ? shorten_and_pack_ant(a, do_prepack, pack_time, ls_time) : pre_ls_cost[a];
             if (cost > iter_best_cost) { iter_best_cost = cost; iter_best_ant = &ant; }
             // realbench local_search() checks the time limit after every ant when LS is on
             if (params.local_search_flag > 0 && termination_criterion()) break;
@@ -107,7 +105,6 @@ public:
             pre_ls_cost[a] = ant.state.solution_cost();
             auto t2 = chrono::high_resolution_clock::now();
             pack_time += chrono::duration_cast<chrono::microseconds>(t2 - t1).count();
-            SP(sp.t_prepack += chrono::duration<double>(t2 - t1).count());
             pre_seq_size[a] = ant.state.sequenceSize;
             for (int i = 0; i < ant.state.sequenceSize; ++i) pre_seq[(size_t)a * MAX_CITIES + i] = ant.state.sequence[i];
             if (keep) {
@@ -119,10 +116,9 @@ public:
     }
 
     // 2-opt on ant a's route, then pack it. With --prepack 1 a worse result is reverted.
-    double shorten_and_pack_ant([[maybe_unused]] int iteration, int a, bool do_prepack, double& pack_time, double& ls_time) {
+    double shorten_and_pack_ant(int a, bool do_prepack, double& pack_time, double& ls_time) {
         Ant& ant = Colony.ants[a];
         double cost = pre_ls_cost[a];
-        SP(stat_ant_ls_start());
         auto t3 = chrono::high_resolution_clock::now();
         ls_run(ant.state, params.local_search_flag);
         auto t4 = chrono::high_resolution_clock::now();
@@ -140,9 +136,6 @@ public:
         } else {
             cost = post_ls_cost;
         }
-        SP(stat_ant_after_ls(iteration, a, ant, post_ls_cost, cost, revert,
-                             chrono::duration<double>(t4 - t3).count(), chrono::duration<double>(t5 - t4).count(),
-                             has_best_solution, best_cost));
         return cost;
     }
 
@@ -245,6 +238,16 @@ public:
     }
 
     /*------------------------------------------------------------*/
+
+    // Steps 5-6 of a generation: old trails fade, a good solution is reinforced (MMAS schedule),
+    // the pheromone is reset if the colony is stuck, and the ants' transition table is refreshed.
+    void update_pheromone(int iteration) {
+        ScopedTimer timer(phase_times.pheromone);
+        Pheromone.pheromone_evaporation();
+        deposit_pheromone(iteration);
+        restart_if_stagnant(iteration);
+        Pheromone.prepare_next_generation();
+    }
 
     void restart_if_stagnant(int iteration) {
         if (!(iteration % 100)) {

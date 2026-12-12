@@ -48,7 +48,7 @@ Các số 1–6 trùng với chú thích trong vòng lặp ở `main.cpp`.
 | Ghi file kết quả? | `core/output.cpp` |
 | Polish lộ trình tốt nhất | `extensions/polish/` |
 | Đo thời gian, đếm số lần | `diagnostics/` (không ảnh hưởng kết quả) |
-| Làm sao biết bản nhanh đúng? | `tests/golden.sh`, `tests/verify_hooks.cpp` |
+| Làm sao biết bản nhanh đúng? | `tests/check.sh` (so với `reference/`), `tests/golden.sh` (không đổi lời giải) |
 
 ## Từ điển
 
@@ -69,4 +69,5 @@ Các số 1–6 trùng với chú thích trong vòng lặp ở `main.cpp`.
 g++ -std=c++17 -O2 -o optv2 main.cpp            # Windows/MinGW: thêm -Wl,--stack,1073741824
 ./optv2 --inputfile x.thop --ants 10 --beta 2 --rho 0.5 --time 600 --seed 1 --outputfile x.sol
 tests/golden.sh /tmp/g                           # 9 cấu hình kiểm "không đổi lời giải"
+tests/check.sh /tmp/c                            # bản nhanh == bản định nghĩa (reference/)
 ```

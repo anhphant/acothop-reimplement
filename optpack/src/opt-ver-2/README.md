@@ -14,7 +14,7 @@ Gốc của bản này là `experiments-esaco-opt/src/esaco` (ACO++/ESACO), ghé
 | 4 | Điểm pack trong không gian log | `core/packing.cpp` | không (cùng thứ tự) | bỏ 3 lần `pow` cho mỗi vật phẩm |
 | 5 | Station theo vị trí tour + Fenwick | `core/packing.cpp` `greedy_pack()` | không | greedy trên pla85900: 58.8 s → 10.4 s |
 | 6 | `--prepack 0`: bỏ pack trước LS | `core/solver.cpp` | **có** | số lần pack giảm một nửa, ×1.75 generation |
-| 7 | Cận Σ d/s² + early reject | `core/packing.cpp` (`#ifndef NO_SDS`) | không | số bước exact trên pla85900: 7.8·10⁹ → 7.5·10⁶; pack ×2 |
+| 7 | Cận Σ d/s² + early reject | `core/packing.cpp` (`StationRoute`, phần `sds`; tắt bằng `--sds 0`) | không | số bước exact trên pla85900: 7.8·10⁹ → 7.5·10⁶; pack ×2 |
 | 8 | Radix sort ổn định | `core/packing.cpp` `radix_sort_scores()` | không | sort ×2.7–2.9; +10 % đến +59 % generation |
 
 "Không đổi lời giải" nghĩa là đã kiểm tra rằng file `.sol` và quỹ đạo `best ...` giống hệt từng byte với bản trước, khi chạy cùng seed và cùng `--max-generations`. Bộ kiểm tra gồm dsj1000, pr107, pla7397 và pla33810 (bsc, unc, usw), mỗi instance 30 gen. Riêng tối ưu 7 được kiểm thêm 300 gen trên pla33810 bsc và pla85900 bsc.
@@ -73,7 +73,7 @@ Bây giờ `Pheromone.best_next(i, visited)` (`core/pheromone.cpp`) làm như sa
    - nếu không có, tìm theo vành trên lưới khoảng 2 điểm mỗi ô và dừng khi `d + 1 <= r * cell`. Biên `+1` bù cho việc làm tròn, nên kết quả là chính xác.
 3. So ứng viên nền với ứng viên đặc biệt tốt nhất.
 
-Để kiểm tra, build với `-DNEXT_VERIFY`. Khi đó mỗi lần gọi đều được so với `choose_best_next_scan()` (bản O(n) cũ, nay ở `reference/best_next_scan.cpp`), và chương trình `abort()` nếu lệch. Đã chạy khoảng 65 000 lần gọi, không có lần nào lệch.
+Để kiểm tra, chạy `tests/check.sh`: trên các tiền tố của tour kiến (thành phố đã đi = k thành phố đầu), `Pheromone::best_next()` được so với bản quét O(n) cũ `reference/best_next_scan.cpp`. Khoảng 150 000 lần so trên 13 run, không có lần nào lệch (trước 12/12/2026 kiểm bằng cờ `-DNEXT_VERIFY`: khoảng 65 000 lần gọi, 0 lệch).
 
 ## 4. Điểm pack trong không gian log — `core/packing.cpp`
 
@@ -124,7 +124,7 @@ Quyết định có biên an toàn (`SAFE`, `REJ` trong `StationRoute`, dùng �
 - reject nếu `time_lo + cận dưới > REJ = maxTime·(1 + 1e-9) + EPS`;
 - accept bằng đường nhanh nếu `time_hi + cận trên <= SAFE = maxTime·(1 − 1e-9)`.
 
-Biên là **tương đối**: 1e-9·maxTime (0.18 đơn vị thời gian với pla85900, 2·10⁻⁷ với eil51). Sai số làm tròn của một sweep cũng tỉ lệ với maxTime: khoảng 10⁵ phép cộng double, mỗi phép sai tương đối cỡ 10⁻¹⁶, tức cỡ 10⁻¹¹·maxTime, nhỏ hơn biên khoảng 100 lần trên mọi instance. Vì vậy mọi quyết định trùng với exact sweep (kiểm thêm bằng `-DPACK_VERIFY` trên eil51, pr107, pla7397, pla33810). Riêng `errA = 1e-12·A_total` cho cây Fenwick là hằng số chọn tay, chưa có phân tích riêng (`conventional.md` §2.2).
+Biên là **tương đối**: 1e-9·maxTime (0.18 đơn vị thời gian với pla85900, 2·10⁻⁷ với eil51). Sai số làm tròn của một sweep cũng tỉ lệ với maxTime: khoảng 10⁵ phép cộng double, mỗi phép sai tương đối cỡ 10⁻¹⁶, tức cỡ 10⁻¹¹·maxTime, nhỏ hơn biên khoảng 100 lần trên mọi instance. Vì vậy mọi quyết định trùng với exact sweep (kiểm thêm bằng `tests/check.sh`, so với `reference/pack_reference.cpp`, trên eil51, pr107, pla7397 và 9 instance biên). Riêng `errA = 1e-12·A_total` cho cây Fenwick là hằng số chọn tay, chưa có phân tích riêng (`conventional.md` §2.2).
 
 Các chi tiết giữ cho cận rẻ:
 
@@ -145,7 +145,7 @@ Kết quả:
 | pla85900 bsc (10 gen) | 7.8·10⁹ → 7.5·10⁶ | 24.2 → 10.7 s |
 | pla85900 bsc (300 gen) | | 602 → 304 s |
 
-Tắt bằng `-DNO_SDS`.
+Tắt bằng `--sds 0` (lời giải giống hệt; `tests/golden.sh` kiểm điều này mỗi lần chạy).
 
 ## 8. Radix sort ổn định — `core/data_structures.cpp`, gọi từ `score_and_sort_items()`
 
@@ -162,11 +162,11 @@ Kết quả: sort trên pla33810 bsc 3.62 → 1.24 s, usw 4.58 → 1.58 s, pla85
 
 ## Đo lại
 
-Build với `-DSTAT_PROF` để in, khi kết thúc, các dòng `[pack] ...`: thời gian từng phần của pack (chuẩn bị lộ trình, tính điểm, sắp xếp, tham lam, exact sweep, làm mới, dựng lại A) và bộ đếm quyết định (cap_skip, lb, lb2, mindt, exact_rej, fast, exact_acc). Cờ `-DPACK_PROF` cũ đã bị xóa (2026-12-11).
+Mỗi run in, khi kết thúc (stdout): `[fp]` (lối tắt "lấy hết"), `[pack]` (bộ đếm quyết định: cap_skip, lb, lb2, mindt, exact_rej, fast, exact_acc, số exact sweep và độ dài trung bình) và `[stat]` (thời gian từng pha: construction, 2-opt, pack, pheromone, polish). Các bộ đếm luôn bật, không cần cờ build. Phân rã thời gian bên trong pack bằng rdtsc (cờ `-DSTAT_PROF` cũ) đã bỏ ngày 12/12/2026; cần thì lấy ở tag `optv2-last-ifdef`.
 
 Mỗi generation đều in `[prof] it=... construction=...ms` và thống kê `best_next` (calls, backup_hit, ring, ...) vào stderr.
 
-Để kiểm chứng bit-identical, chạy hai bản build (ví dụ có và không có `-DNO_SDS`) với cùng `--seed` và `--max-generations 30`, rồi so `.sol` và các dòng `best` trong stdout.
+Để kiểm chứng bit-identical, chạy `tests/golden.sh` (so dấu vân tay với một lần chạy trước, và tự kiểm `--sds 0` / `--fastpath 0` cho cùng lời giải). Để kiểm bản nhanh so với bản định nghĩa: `tests/check.sh`.
 
 ## Còn có thể làm
 

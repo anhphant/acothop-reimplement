@@ -185,3 +185,24 @@ Không thay đổi nào làm đổi lời giải: golden 9/9 giống hệt sau m
 
 - Quyết định: giữ K = 128, mật độ 2 (S4); giữ NextGrid thay vì countgrid / kd-tree (S5).
 - 0 cảnh báo `-Wall -Wextra -Wshadow` với 14 tổ hợp cờ và hai tool. Tốc độ, pla85900 bsc 90 s chạy lần lượt: 163/160 generation (mới) so với 157/162 (sáng 12/12).
+
+## 2026-12-12: bỏ toàn bộ `#ifdef` và macro điều kiện (`refactor_plan_noifdef.md` Q0–Q5)
+
+Không đổi lời giải: golden 9/9 giống hệt sau mỗi bước. Bản trước khi bỏ: git tag **`optv2-last-ifdef`**. Cả cây không còn `#if/#ifdef/#define/#pragma` (trước: 48 khối `#if`, 83 lời gọi `SP/NGP/PK_*/VERIFY_*` trong lõi), chỉ còn một bản build.
+
+| Cũ | Mới |
+|---|---|
+| `-DNG_KDTREE`, `-DNG_COUNTGRID`, `-DNG_PROF` (dòng `[ng]`), `-DNG_DUMP_INIT`, `-DNG_SCAN` | xóa (khảo sát S1–S6 đã có kết luận) |
+| `-DNG_BACKUP_K`, `-DNG_DENSITY` | `constexpr BACKUP_K = 128`, `GRID_DENSITY = 2.0` |
+| `#define IA IM AM IQ IR` (RNG) | `constexpr` cục bộ trong `ran01` |
+| `-DPACK_VERIFY`, `-DFP_VERIFY`, `-DNEXT_VERIFY`, `-DPHE_VERIFY`, `-DNG_INIT_SCAN`, `-DSLS_VERIFY`; `tests/verify_hooks.h/.cpp` | `tests/check_main.cpp` + `tests/check.sh`: so bản nhanh với `reference/` trên tour do solver sinh ra (13 run; 10 lỗi cài thử đều bị bắt). Lõi không còn hook; `sls::route_ls` có tham số tùy chọn `after_step` |
+| `-DNO_SDS`, `-DNO_FASTPATH` | tùy chọn `--sds 0|1`, `--fastpath 0|1` (mặc định 1; `<output>.log` chỉ ghi khi là 0). `golden.sh` tự kiểm hai tùy chọn cho cùng dấu vân tay |
+| `-DSTAT_PROF`: dòng `[ant]` mỗi kiến, `[stat2]`, `AntTrace`, đồng hồ rdtsc trong pack (`x86intrin.h`), dịch đồng hồ ngân sách | xóa |
+| `-DSTAT_PROF`: bộ đếm quyết định của pack; `fp.*` và 3 lần đọc đồng hồ mỗi lần `pack_items()` | `pack_stats` luôn bật (cộng số nguyên), không đọc đồng hồ trong pack |
+| `SP_TIMED` ở `main.cpp`, bảng `[stat]` | `phase_times` (construction, 2-opt, pack lấy từ đồng hồ sẵn có của dòng `[prof]`; pheromone đo bằng `ScopedTimer` trong `Solver::update_pheromone()`), in `[stat]` mỗi run |
+
+- Output đổi (chỉ phần đo): `[fp]` bỏ các trường thời gian; `[pack]` và `[stat]` nay in ở mọi run (stdout, sau `[fp]`), định dạng mới; `[prof]` (stderr) giữ nguyên. `.sol`, dòng `best`, `.sol.log` không đổi.
+- `main.cpp`: bước 5–6 là một lời gọi `solver.update_pheromone(iteration)`.
+- Số dòng: `main.cpp` + `core/` 2 992 → 2 710; `diagnostics/` 315 → 91; `tests/` 189 → 311; toàn bộ 4 708 → 4 299.
+- Kiểm: 0 cảnh báo `-Wall -Wextra -Wshadow` (`main.cpp`, `tests/check_main.cpp`, `tools/polish_main.cpp`, `tools/gapcert_main.cpp`).
+- Tốc độ (tag `optv2-last-ifdef` so với bản mới, chạy song song từng cặp, `--polish 0`, seed 1): pla33810 bsc 120 s: 219/229 so với 219/228 generation; pla85900 bsc 90 s: 43/56 so với 43/55. Cùng best objective. Chênh tối đa 1 generation, nhỏ hơn nhiễu giữa hai lượt (43 so với 56).

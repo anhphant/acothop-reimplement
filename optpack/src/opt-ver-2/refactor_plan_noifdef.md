@@ -4,6 +4,21 @@ Ngày lập: 2026-12-12. Nối tiếp `refactor_plan.md` (P0–P7 đã xong). Đ
 
 **Mục tiêu:** cả cây `opt-ver-2/` (lõi, extensions, tools, tests) **không còn `#if/#ifdef/#ifndef/#define`**, chỉ còn `#include` (và có thể `#pragma once`). Mỗi tính năng có **đúng một bản build**; muốn đổi hành vi thì dùng tùy chọn dòng lệnh, muốn kiểm thì chạy chương trình test riêng. Thuật toán đọc liền một mạch, không bị cắt bởi `SP(...)`, `NGP(...)`, `PK_INC(...)`, `VERIFY_...(...)`.
 
+## Tiến độ
+
+| Bước | Trạng thái | Ghi chú |
+|---|---|---|
+| Q0 | **xong** 2026-12-12 | commit `55b06a5`, tag `optv2-last-ifdef`. Golden giống hệt với từng cờ `NO_SDS`, `NO_FASTPATH`, `STAT_PROF`, `FP_/NEXT_/PHE_VERIFY`, `NG_INIT_SCAN`; mọi verify 0 mismatch. `PACK_VERIFY`: 0 mismatch trên 6 cấu hình, 3 cấu hình pla33810 bị dừng vì bản tham chiếu quá chậm |
+| Q1 | **xong** | D-A theo đề xuất: xóa mọi cờ `NG_*`; `BACKUP_K`, `GRID_DENSITY`, hằng RNG thành `constexpr` |
+| Q2 | **xong** | D-E theo đề xuất: `tests/check_main.cpp` + `tests/check.sh` (13 run). Thử cài 10 lỗi (pack, fast path ×2, sds, best_next, pheromone, tour NN ×2, station LS ×2): test bắt được cả 10. Station LS nhận một callback tùy chọn `after_step` (con trỏ hàm, mặc định nullptr) thay cho `SLS_VERIFY` |
+| Q3 | **xong** | D-B: `--sds 0|1`, `--fastpath 0|1`. Chỉ là nhánh `if` runtime, chưa cần dùng template |
+| Q4 | **xong** | D-C, D-D theo đề xuất. `pack_stats`, `phase_times`, `ScopedTimer`; `Solver::update_pheromone()` gom bước 5–6 |
+| Q5 | **xong** | README, walkthrough, MAP, CHANGELOG; ghi chú trong `results/ng_survey/run_survey.py` và `results/optv2_count_pla85900/analyze_ants.py` |
+
+Kết quả: cả cây có **0** `#if/#ifdef/#define/#pragma` (trước: 48 khối `#if`), không còn macro nào có tham số. Một bản build duy nhất, 0 cảnh báo `-Wall -Wextra -Wshadow` (`main.cpp`, `tests/check_main.cpp`, hai tool). Golden 9/9 giống hệt mốc Q0 sau mỗi bước. Số dòng: `main.cpp` + `core/` 2 992 → 2 710, `diagnostics/` 315 → 91, `tests/` (code) 189 → 311, toàn bộ `.cpp/.h` 4 708 → 4 299.
+
+Tốc độ: pla33810 bsc 120 s: 219/229 (cũ) so với 219/228 (mới) generation; pla85900 bsc 90 s: 43/56 so với 43/55; cùng best objective. Trong ngưỡng ±2 % và nhỏ hơn nhiễu giữa hai lượt.
+
 ---
 
 ## 1. Hiện trạng (đếm ngày 12/12)
