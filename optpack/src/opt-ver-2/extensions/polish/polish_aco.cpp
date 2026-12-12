@@ -1,21 +1,16 @@
-/*
- * C1.6 (docs/experiment_plan.md E8): station-route polish (ls/station_ls.cpp, offline tool E3)
- * applied inside the solver. Included by main.cpp after aco.cpp. Off by default (--polish 0):
- * nothing here runs, and termination_criterion() is unchanged, so the default binary stays
- * byte-identical (E0).
- *
- *   --polish 1   ACO stops at time_limit - polish_reserve, then the global best is polished once.
- *   --polish 2   as 1, and in addition every --polish-every generations the global best is
- *                polished if it changed since the last polish. The polished ROUTE replaces
- *                best_solution (and restart_best_solution if that was the same solution), so the
- *                MMAS deposit uses the polished station route (plan variant (a)). best_cost keeps
- *                the UNPOLISHED profit: ants are still compared with what the ACO itself found
- *                (with the polished +1 % as the bar, no ant became a new best in a smoke test and
- *                the run stalled). The best polished solution is kept apart (g_out) and written
- *                at the end if it beats the final polish.
- * The polish never consumes RNG. Its result is a station route: State.sequence =
- * 0, stations, dest. Feasibility margin: station_ls keeps T <= maxTime - 1e-3.
- */
+// LÀM GÌ:   chạy station_ls.cpp (sắp lại trạm, nhặt thêm đồ, ghé thêm thành phố) trên lời giải tốt nhất
+//           của ACO, ngay trong solver. Mặc định --polish 2 (cấu hình P2, GO ở E8 và E10).
+//             --polish 1   ACO dừng ở time_limit − polish_reserve, rồi polish best một lần.
+//             --polish 2   như 1, và cứ --polish-every generation polish best nếu nó đổi từ lần trước.
+//             --polish 0   tắt; termination_criterion() không chừa thời gian.
+// ĐẦU VÀO:  solver.best_solution.  ĐẦU RA: best_solution đã polish; dòng [polish] (stdout).
+// GỌI TỪ:   main.cpp (polish_periodic sau evaluate_ants, polish_final cuối run).
+//
+// Ở --polish 2, lộ trình đã polish THAY best_solution (và restart_best_solution nếu đó là cùng lời giải),
+// nên pheromone được rải trên lộ trình đã polish. best_cost vẫn giữ profit CHƯA polish, để kiến được so
+// với cái ACO tự tìm ra (lấy mức đã polish làm ngưỡng thì không kiến nào thắng được và run bị kẹt, thấy
+// trong smoke test). Lời giải polish tốt nhất được giữ riêng (g_out) và ghi ra cuối run nếu nó tốt hơn
+// lần polish cuối. Polish không rút RNG. Kết quả là lộ trình theo trạm: sequence = 0, các trạm, đích.
 #include "station_ls.cpp"
 
 struct PolishStat {
@@ -92,17 +87,17 @@ static long long polish_state(State& s, double budget_s, int iteration, const ch
 static State g_out;                         // --polish 2: best polished solution so far
 static long long g_out_cost = -1;
 
-// --polish 2: called after update_statistics(), before the MMAS deposit
+// --polish 2: called after evaluate_ants(), before the MMAS deposit
 static void polish_periodic(int iteration) {
     if (params.polish != 2 || params.polish_every <= 0 || iteration % params.polish_every) return;
-    if (!Optional.has_best_solution || Optional.best_cost == g_polished_cost) return;
+    if (!solver.has_best_solution || solver.best_cost == g_polished_cost) return;
     const double budget = min(params.polish_max_s, params.time_limit - params.polish_reserve - elapsed_time());
     if (budget <= 0) return;
-    const double unpolished = Optional.best_cost;
-    const bool same_restart = Optional.has_restart_best && Optional.restart_best_cost == unpolished;
-    const long long P = polish_state(Optional.best_solution, budget, iteration, "periodic");
-    if (same_restart) Optional.restart_best_solution = Optional.best_solution;   // cost stays unpolished
-    if (P > g_out_cost) { g_out = Optional.best_solution; g_out_cost = P; }
+    const double unpolished = solver.best_cost;
+    const bool same_restart = solver.has_restart_best && solver.restart_best_cost == unpolished;
+    const long long P = polish_state(solver.best_solution, budget, iteration, "periodic");
+    if (same_restart) solver.restart_best_solution = solver.best_solution;   // cost stays unpolished
+    if (P > g_out_cost) { g_out = solver.best_solution; g_out_cost = P; }
     g_polished_cost = unpolished;
 }
 
@@ -110,11 +105,11 @@ static void polish_periodic(int iteration) {
 // better of it and the best periodic polish (best_cost becomes the real profit of best_solution)
 static void polish_final(int iteration) {
     if (params.polish == 0) return;
-    if (Optional.has_best_solution && Optional.best_cost != g_polished_cost)
-        polish_state(Optional.best_solution, max(1.0, params.time_limit - elapsed_time()), iteration, "final");
-    if (Optional.has_best_solution) {
-        if (g_out_cost > Optional.best_solution.packing.totalProfit) Optional.best_solution = g_out;
-        Optional.best_cost = (double)Optional.best_solution.packing.totalProfit;
+    if (solver.has_best_solution && solver.best_cost != g_polished_cost)
+        polish_state(solver.best_solution, max(1.0, params.time_limit - elapsed_time()), iteration, "final");
+    if (solver.has_best_solution) {
+        if (g_out_cost > solver.best_solution.packing.totalProfit) solver.best_solution = g_out;
+        solver.best_cost = (double)solver.best_solution.packing.totalProfit;
     }
     printf("[polish] summary calls=%d improved=%d dP=%lld time=%.2f s\n", g_pol.calls, g_pol.improved, g_pol.dP, g_pol.secs);
 }

@@ -1,4 +1,8 @@
-﻿class Colony {
+// LÀM GÌ:   cả đàn kiến vẽ lộ trình: mỗi vòng, mọi con kiến đi thêm một bước, cho đến khi tất cả tới đích
+//           (thứ tự rút RNG giống realbench).
+// GỌI TỪ:   Solver::build_routes (core/solver.cpp).
+
+class Colony {
 
 public:
 
@@ -21,17 +25,6 @@ public:
             return false;
 
         ant.move_next();
-
-        if (params.flag_online_step_by_step_pheromone_update &&
-            ant.state.sequenceSize >= 2)
-        {
-            int* seq = ant.state.sequence;
-
-            Pheromone.deposit_pheromone_on_the_visited_arc(
-                seq[ant.state.sequenceSize - 2],
-                seq[ant.state.sequenceSize - 1]);
-        }
-
         return true;
     }
 
@@ -49,25 +42,12 @@ public:
 
     //------------------------------------------------------------
 
-    void online_delayed_update() {
-
-        if (!params.flag_online_delayed_pheromone_update)
-            return;
-
-        for (int a = 0; a < antsCount; ++a)
-            ants[a].online_delayed_pheromone_update();
-    }
-
-    //------------------------------------------------------------
-
-    void ants_generation_and_activity() {
+    void ants_build_routes() {
 
         initialize_ants();
         // realbench constructs full tours for every ant with no time check here;
         // the 900s limit is a SOFT deadline applied only between generations.
         while (step()) {}
-
-        online_delayed_update();
     }
 
 } Colony;

@@ -1,54 +1,12 @@
-/*
- * File goc: experiments-esaco-opt/src/esaco/problem/thopproblem.cpp
- * Thay doi (large-scale speedup):
- *   - distance(Point,Point): cache co CEIL_2D (truoc day so sanh chuoi o moi lan goi, ~20% runtime)
- *   - grid_knn(): kNN chinh xac bang luoi, thay cho sort O(n^2 log n)
- */
+// LÀM GÌ:   đọc file instance ThOP (.thop): thành phố, đồ vật, sức chứa, thời gian tối đa, tốc độ.
+//           Khoảng cách giữa hai thành phố (tính lại từ tọa độ, không lưu ma trận n x n),
+//           k láng giềng gần nhất bằng lưới (grid_knn), cận trên của tổng giá trị (compute_upper_bound).
+// ĐẦU VÀO:  đường dẫn file .thop.
+// GỌI TỪ:   main.cpp (readData), mọi module cần distance(); cả tools/.
+// GỐC:      experiments-esaco-opt/src/esaco/problem/thopproblem.cpp.
 #include <bits/stdc++.h>
 using namespace std;
 
-class Parameter {
-public:
-    double alpha1 = 1.0;
-    double alpha2 = 1.0;
-    // alpha3/alpha4/eps2 (item-based city factor in the heuristic) were removed:
-    // heuristic_ij = (1/(d+eps1))^alpha2 only.
-    double eps1 = 0.1;
-    double rho = 0.1;
-    double delta = 1.0;
-    bool flag_online_step_by_step_pheromone_update = false;
-    bool flag_online_delayed_pheromone_update = false;
-    string inputfile = "";
-    string outputfile = "";
-    int number_of_ants = 10;
-    int number_of_packing = 0;
-    int ptries = 1;
-    int local_search_flag = 0; // 0: no local search   1: 2-opt   2: 2.5-opt   3: 3-opt
-    double time_limit = 100.0;
-    int seed = 1910;
-    int nn_ants = 20;
-    int nn_ls = 20;
-    int esaco = 0;   // ESACO S1: pheromone-aware LS candidate injection (0=off, 1=on)
-    int esaco2 = 0;  // ESACO S2: sparse pheromone store — evicted arc resets to tau_0
-    int esaco3 = 0;  // ESACO S3: 3-tier transition rule (0=off, 1=on)
-    int logscore = 1;        // packing score: 0 = pow (teacher), 1 = log-space (baseline)
-    int max_generations = 0; // testing only: 0 = use time limit, N = stop after N gens
-    int prepack = 0;         // 1 = also pack every ant BEFORE LS (old behaviour, enables LS revert); 0 = pack only after LS
-    // Resource-Window Termination (next_improvement.md §2.2); r = shadow all-items time / maxTime
-    double rwt_a = 0.0;      // > 0: mask the destination while r < rwt_a (RWT-L)
-    double rwt_b = 0.0;      // > 0: append the destination as soon as r >= rwt_b (RWT-U)
-    int rwt_cap = 0;         // 1: append the destination as soon as the all-items load exceeds capacity
-    // Generic RWT (instance-agnostic, calibrated on the incumbent; results/rwt_generic)
-    int rwt_theta = 0;       // A: shadow counts only items with p/w >= theta*, theta* calibrated on the incumbent
-    double rwt_adapt = 0.05; // B (default since 2026-12-02): > 0 -> b = r* (1 + rwt_adapt), r* = construction r_end of the incumbent's ant; 0 = off. Overrides --rwt-b
-    int rwt_mono = 0;        // 1: b_eff never decreases (b = max(b, r_end (1 + rwt_adapt))); E2 diagnosis 2026-12-08
-    // C1.6 station-route polish inside the solver (ls/polish_aco.cpp, E8); 0 = off
-    int polish = 0;              // 1 = polish the best once at the end, 2 = also every polish_every generations
-    int polish_every = 50;       // --polish 2: period in generations (only if the best changed)
-    double polish_reserve = 60;  // seconds at the end of the time limit kept for the final polish
-    double polish_max_s = 30;    // --polish 2: time cap of one periodic polish
-    string logfile = "";
-} params;
 
 struct Point { int id; double x, y; };
 
@@ -67,18 +25,12 @@ double city_weight[MAX_CITIES];
 
 // ========================================================
 
+// CEIL_2D only: readData() refuses other edge weight types, because the packing bounds and the
+// all-items fast path rely on the triangle inequality, which ceil keeps and lround(EUC_2D) breaks.
 double distance(Point i, Point j) {
     double xd = i.x - j.x;
     double yd = i.y - j.y;
-    double r = sqrt(xd * xd + yd * yd);
-
-    static int is_ceil = -1;
-    if (is_ceil < 0) is_ceil = (edgeWeightType.find("CEIL_2D") != string::npos);
-    if (is_ceil) {
-        return ceil(r);
-    }
-    // Default to EUC_2D
-    return r;
+    return ceil(sqrt(xd * xd + yd * yd));
 }
 
 // On-the-fly CEIL_2D distance (no O(n^2) memo): recompute from coordinates.
@@ -147,6 +99,7 @@ void grid_knn(int k, int (*out)[MAX_KN]) {
     }
     double area = max(1.0, (maxx - minx) * (maxy - miny));
     double cell = max(1.0, sqrt(area * 2.0 / m));          // ~2 points per cell
+    cell = max(cell, max(maxx - minx, maxy - miny) * 2.0 / m);   // flat box: at most ~m/2 cells per side
     int gx = (int)((maxx - minx) / cell) + 1, gy = (int)((maxy - miny) / cell) + 1;
     vector<int> head(gx * gy + 1, 0), pts(m);
     auto cx = [&](int i) { return min(gx - 1, (int)((nodes[i].x - minx) / cell)); };
@@ -160,11 +113,11 @@ void grid_knn(int k, int (*out)[MAX_KN]) {
         int x0 = cx(i), y0 = cy(i);
         cand.clear();
         for (int r = 0;; ++r) {
-            for (int yy = y0 - r; yy <= y0 + r; ++yy) {
-                if (yy < 0 || yy >= gy) continue;
+            for (int yy = max(0, y0 - r); yy <= min(gy - 1, y0 + r); ++yy) {   // rows inside the grid only
                 bool edge_row = (yy == y0 - r || yy == y0 + r);
-                for (int xx = x0 - r; xx <= x0 + r; xx += (edge_row || r == 0) ? 1 : 2 * r) {
-                    if (xx < 0 || xx >= gx) continue;
+                int step = (edge_row || r == 0) ? 1 : 2 * r;
+                for (int xx = (step == 1) ? max(0, x0 - r) : x0 - r; xx <= x0 + r && xx < gx; xx += step) {
+                    if (xx < 0) continue;
                     int c = yy * gx + xx;
                     for (int t = head[c]; t < head[c + 1]; ++t)
                         if (pts[t] != i) cand.push_back({distance(i, pts[t]), pts[t]});
@@ -182,48 +135,57 @@ void grid_knn(int k, int (*out)[MAX_KN]) {
     }
 }
 
+static string trim(const string& s) {
+    const size_t a = s.find_first_not_of(" \t\r\n"), b = s.find_last_not_of(" \t\r\n");
+    return a == string::npos ? string() : s.substr(a, b - a + 1);
+}
+
+// Reads a benchmark .thop file. Header lines "KEY: value" (any order) up to NODE_COORD_SECTION,
+// then one line per city "id x y", then ITEMS SECTION, then one line per item "id profit weight city".
+// Returns false with a message on any format or size problem (nothing is written past the arrays).
 bool readData(const string& path) {
     log_debug("thopproblem: loading data from ", path);
     ifstream fin(path);
-    if (!fin) {
-        log_debug("thopproblem: failed to open input file ", path);
-        return false;
-    }
+    auto fail = [&](const string& why) { log_debug("thopproblem: ", path, ": ", why); return false; };
+    if (!fin) return fail("cannot open file");
 
+    map<string, string> hdr;
     string line;
-
-    auto skip = [&] { getline(fin, line); };
-    auto take_after_prefix = [&](size_t prefix) {
-        return line.size() > prefix ? line.substr(prefix) : string{};
-    };
-
-    skip(); name = take_after_prefix(14);
-    skip(); knapsackType = take_after_prefix(19);
-
-    fin.ignore(256, ':'); fin >> nCities;
-    fin.ignore(256, ':'); fin >> nItems;
-    fin.ignore(256, ':'); fin >> capacity;
-    fin.ignore(256, ':'); fin >> maxTime;
-    fin.ignore(256, ':'); fin >> minSpeed;
-    fin.ignore(256, ':'); fin >> maxSpeed;
-
-    fin.ignore(256, '\n');
-    skip(); edgeWeightType = line.substr(17);
-
-    skip();                      // NODE_COORD_SECTION
+    bool coords = false;
+    while (getline(fin, line)) {
+        if (line.rfind("NODE_COORD_SECTION", 0) == 0) { coords = true; break; }
+        const size_t c = line.find(':');
+        if (c != string::npos) hdr[trim(line.substr(0, c))] = trim(line.substr(c + 1));
+    }
+    if (!coords) return fail("no NODE_COORD_SECTION");
+    for (const char* k : {"DIMENSION", "NUMBER OF ITEMS", "CAPACITY OF KNAPSACK", "MAX TIME", "MIN SPEED", "MAX SPEED", "EDGE_WEIGHT_TYPE"})
+        if (!hdr.count(k)) return fail(string("missing header field ") + k);
+    auto num = [&](const char* k, auto& out) { istringstream is(hdr[k]); return bool(is >> out); };
+    if (!num("DIMENSION", nCities) || !num("NUMBER OF ITEMS", nItems) || !num("CAPACITY OF KNAPSACK", capacity) ||
+        !num("MAX TIME", maxTime) || !num("MIN SPEED", minSpeed) || !num("MAX SPEED", maxSpeed))
+        return fail("unreadable number in the header");
+    name = hdr["PROBLEM NAME"];
+    knapsackType = hdr["KNAPSACK DATA TYPE"];
+    edgeWeightType = hdr["EDGE_WEIGHT_TYPE"];
+    if (edgeWeightType != "CEIL_2D") return fail("EDGE_WEIGHT_TYPE " + edgeWeightType + " is not supported (CEIL_2D only)");
+    if (nCities < 2 || nCities + 1 > MAX_CITIES) return fail("DIMENSION out of range [2, MAX_CITIES - 1]");
+    if (nItems < 0 || nItems > MAX_ITEMS) return fail("NUMBER OF ITEMS out of range [0, MAX_ITEMS]");
+    if (capacity <= 0 || maxTime <= 0 || !(0 < minSpeed && minSpeed < maxSpeed)) return fail("invalid capacity, time or speeds");
 
     for (long i = 0; i < nCities; ++i) {
-        fin >> nodes[i].id >> nodes[i].x >> nodes[i].y;
+        if (!(fin >> nodes[i].id >> nodes[i].x >> nodes[i].y)) return fail("truncated NODE_COORD_SECTION");
         nodes[i].id--;
+        if (nodes[i].id < 0 || nodes[i].id >= nCities) return fail("city id out of range");
     }
-
-    fin.ignore(256, '\n');
-    skip();                      // ITEMS SECTION
-
+    bool items_header = false;
+    while (getline(fin, line))
+        if (line.rfind("ITEMS SECTION", 0) == 0) { items_header = true; break; }
+    if (!items_header) return fail("no ITEMS SECTION");
     for (long k = 0; k < nItems; ++k) {
-        fin >> items[k].id >> items[k].profit >> items[k].weight >> items[k].city;
+        if (!(fin >> items[k].id >> items[k].profit >> items[k].weight >> items[k].city)) return fail("truncated ITEMS SECTION");
         items[k].id--;
         items[k].city--;
+        if (items[k].city < 0 || items[k].city >= nCities) return fail("item city out of range");
     }
 
     for (int i = 0; i <= nCities; ++i) {

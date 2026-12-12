@@ -5,11 +5,11 @@
 // stdout (one CSV line, prefixed "RESULT,"):
 //   P0,P1,gain%,T0,T_afterLS1,T1,maxTime,a0,a1,W1,cap,dP_items,dP_cities,oropt,twoopt,items_added,cities_added,ms
 #include <bits/stdc++.h>
-#include "../helper/helper.cpp"
-#include "../problem/thopproblem.cpp"
+#include "../core/common.cpp"
+#include "../core/instance.cpp"
 
-#include "../packing/packing.cpp"
-#include "../ls/station_ls.cpp"
+#include "../core/packing.cpp"
+#include "../extensions/polish/station_ls.cpp"
 using namespace std;
 
 static int knn_tab[MAX_CITIES][MAX_KN];

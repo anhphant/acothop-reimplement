@@ -1,4 +1,12 @@
-﻿#include <bits/stdc++.h>
+// LÀM GÌ:   lưu pheromone (điểm "đoạn đường này từng tốt") cho mỗi cung, bay hơi, rải thêm, giới hạn
+//           MMAS (trail_min / trail_max), và tìm thành phố tốt nhất chưa đi (best_next).
+//           Chỉ cung trong danh sách kNN được lưu dạng mảng phẳng; các cung khác có chung giá trị "base"
+//           (và vài cung đặc biệt trong một map). Kết quả giống hệt ma trận n x n của bản gốc.
+// ĐẦU VÀO:  knn[], params (alpha, beta, rho).
+// GỌI TỪ:   core/ant.cpp (đọc), core/solver.cpp (rải, giới hạn, restart), main.cpp (bay hơi).
+// TÀI LIỆU: README.md §1–§2; bản tham chiếu của best_next: reference/best_next_scan.cpp (-DNEXT_VERIFY).
+
+#include <bits/stdc++.h>
 using namespace std;
 
 // Heuristic is computed on the fly (no O(n^2) matrix): distance only,
@@ -20,7 +28,7 @@ private:
     // phe^alpha1 * heuristic already folded, so the construction hot path is a
     // single array read (no hash, no pow, no sqrt).
     // The map is only used for the few deposited arcs that lie outside every
-    // kNN list (ESACO tier-2/3). Arcs with at least one kNN direction never
+    // kNN list (best_next fallback, dummy arcs). Arcs with at least one kNN direction never
     // enter the map; their reverse direction mirrors the kNN slot.
     float base = 10000000.0f;
     double trail_0 = 10000000.0;   // initial pheromone level
@@ -154,40 +162,29 @@ private:
         }
     }
 
-    // Directed value as in the old full matrix, now served from the flat kNN
-    // store when possible; the map is consulted only for non-kNN pairs.
-#ifdef PHE_VERIFY
-    // Old lookup path (nn_rank(j,i) + unconditional nn.find), for checking.
-    float read_dir_ref(int i, int j) const {
-        int k = nn_rank(i, j);
-        if (k >= 0) return phe_nn[i][k];
-        k = nn_rank(j, i);
-        if (k >= 0) return rev_phe[j][k];
-        auto it = nn.find(key(i, j));
-        if (it != nn.end()) return dir(i, j, it->second);
-        return base;
-    }
-public:
-    mutable long long verify_calls = 0;
-private:
+    // Directed value as in the old full matrix, served from the flat kNN store when
+    // possible; the map is consulted only for non-kNN pairs.
     float read_dir(int i, int j) const {
-        float a = read_dir_fast(i, j), b = read_dir_ref(i, j);
-        ++verify_calls;
-        if (memcmp(&a, &b, sizeof a) != 0 || rev_rank(i, j) != nn_rank(j, i)) {
-            fprintf(stderr, "PHE_VERIFY mismatch i=%d j=%d fast=%.9g ref=%.9g\n", i, j, a, b);
-            abort();
-        }
-        return a;
+        const float v = read_dir_fast(i, j);
+        VERIFY_PHE(i, j, v, read_dir_ref(i, j), rev_rank(i, j), nn_rank(j, i));   // -DPHE_VERIFY
+        return v;
     }
     float read_dir_fast(int i, int j) const {
-#else
-    float read_dir(int i, int j) const {
-#endif
         int k = nn_rank(i, j);
         if (k >= 0) return phe_nn[i][k];
         k = rev_rank(i, j);        // == nn_rank(j, i)
         if (k >= 0) return rev_phe[j][k];
         if (i < 0 || i >= n || map_cnt[i] == 0) return base;   // no pair {i,*} stored
+        auto it = nn.find(key(i, j));
+        if (it != nn.end()) return dir(i, j, it->second);
+        return base;
+    }
+    // Old lookup path (nn_rank(j,i) + unconditional nn.find): the reference for -DPHE_VERIFY.
+    float read_dir_ref(int i, int j) const {
+        int k = nn_rank(i, j);
+        if (k >= 0) return phe_nn[i][k];
+        k = nn_rank(j, i);
+        if (k >= 0) return rev_phe[j][k];
         auto it = nn.find(key(i, j));
         if (it != nn.end()) return dir(i, j, it->second);
         return base;
@@ -199,9 +196,6 @@ public:
         trail_0 = initial_trail;
         trail_max = initial_trail;
         base = (float)initial_trail;
-        for (int i = 0; i < n; ++i) {
-            active_count[i] = 0;
-        }
         for (int i = 0; i < n; ++i)
             for (int k = 0; k < NN_ANTS; ++k) {
                 phe_nn[i][k] = base;
@@ -242,6 +236,12 @@ public:
             }
     }
 
+    // realbench pheromone_trail_update: refresh the transition values for the next generation.
+    void prepare_next_generation() {
+        if (params.local_search_flag > 0) compute_nn_list_total_information();
+        else compute_total_information();
+    }
+
     void pheromone_evaporation(){
         if (params.local_search_flag > 0) {
             // realbench mmas_evaporation_nn_list: evaporate candidate-list arcs
@@ -266,13 +266,8 @@ public:
         }
     }
 
-    void deposit_pheromone_on_the_visited_arc(int i, int j) {
-        deposit_impl(i, j, params.delta);
-        if (params.esaco3 || params.esaco2 || params.esaco) { add_active(i, j); add_active(j, i); }
-    }
     void deposit_pheromone_on_the_visited_arc(int i, int j, double val) {
         deposit_impl(i, j, val);
-        if (params.esaco3 || params.esaco2 || params.esaco) { add_active(i, j); add_active(j, i); }
     }
 
     void update_trail_limits(double fitness) {
@@ -314,7 +309,6 @@ public:
     void reset_pheromone() {
         // MMAS pheromone trail re-initialization (used on stagnation restart).
         base = (float)trail_max;
-        for (int i = 0; i < n; ++i) active_count[i] = 0;
         for (int i = 0; i < n; ++i)
             for (int k = 0; k < NN_ANTS; ++k) {
                 set_phe(i, k, base);
@@ -332,60 +326,6 @@ public:
     double getTotal_nn(int i, int k) const {
         return total_nn[i][k];
     }
-    // ESACO S1: neighbor j (city id) with max pheromone from i, real cities only.
-    int argmax_pheromone(int i) const {
-        if (i < 0 || i >= n) return -1;
-        int best = -1;
-        double best_val = -1.0;
-        for (int k = 0; k < active_count[i]; ++k) {
-            int j = active[i][k];
-            double v = read_dir(i, j);
-            if (v > best_val) { best_val = v; best = j; }
-        }
-        return best;
-    }
-
-    // ESACO S3: per-node list of arcs whose pheromone != trail_0 (the "sparse" view).
-    int active[MAX_CITIES][MAX_KS];
-    int active_count[MAX_CITIES];
-
-    // Record arc (i,j) as deposited; drop the lowest-pheromone entry when full.
-    // ESACO S2: a dropped (evicted) arc is forgotten — its pheromone reverts to
-    // a value clamped to the current trail limits; the sparse list is authoritative.
-    void add_active(int i, int j) {
-        if (i < 0 || i >= nCities || j < 0 || j >= nCities) return;  // real cities only
-        for (int k = 0; k < active_count[i]; ++k)
-            if (active[i][k] == j) return;
-        if (active_count[i] < MAX_KS) {
-            active[i][active_count[i]++] = j;
-        } else {
-            int worst = 0;
-            for (int k = 1; k < MAX_KS; ++k)
-                if (read_dir(i, active[i][k]) < read_dir(i, active[i][worst])) worst = k;
-            if (params.esaco2) {
-                int evicted = active[i][worst];
-                double reset_val = trail_0;
-                if (reset_val > trail_max) reset_val = trail_max;
-                if (reset_val < trail_min) reset_val = trail_min;
-                set_arc(i, evicted, (float)reset_val);
-                remove_active(evicted, i);
-            }
-            active[i][worst] = j;
-        }
-    }
-
-    // ESACO S3/S2: drop arc (i,j) from i's active list (mirror cleanup after eviction).
-    void remove_active(int i, int j) {
-        if (i < 0 || i >= nCities) return;
-        for (int k = 0; k < active_count[i]; ++k) {
-            if (active[i][k] == j) {
-                active[i][k] = active[i][active_count[i] - 1];
-                active_count[i]--;
-                return;
-            }
-        }
-    }
-
     // Exact replacement of the O(n) argmax scan in Ant::choose_best_next
     // (opt-time.md §1.1): argmax over unvisited real cities j of getTotal(i,j),
     // ties -> smallest id. Returns -1 when every real city is visited.
@@ -395,6 +335,7 @@ public:
     //   base arcs (all others, pheromone == base): nearest valid city from
     //     nextGrid (backup list, then exact grid search).
     int best_next(int i, const bool* visited) {
+        NGP(auto t_bn = chrono::steady_clock::now());
         if (++stamp == INT_MAX) {
             for (int j = 0; j <= n; ++j) mark[j] = 0;
             stamp = 1;
@@ -431,14 +372,10 @@ public:
             }
         }
         // 4. base arcs: nearest valid non-special city.
-        int jb = nextGrid.nearest(i, visited, mark, stamp);
+        int jb = nextGrid.nearest(i, visited, mark, stamp, ng_cell_free);
         if (jb >= 0) consider(jb, pow((double)base, params.alpha1) * heuristic_ij(i, jb));
+        NGP(if (jb >= 0 && bj == jb) ngp.base_wins++; ngp.ns_best_next += ng_ns_since(t_bn));
         return bj;
-    }
-
-    // On-the-fly transition value for non-nn arcs (tier-2/3).
-    double get_total_direct(int i, int j) const {
-        return pow(read_dir(i, j), params.alpha1) * heuristic_ij(i, j);
     }
 
 private:
