@@ -15,7 +15,7 @@
 //     xét các món theo s_j giảm dần; lấy món nếu sau khi lấy vẫn  Σw ≤ C  và  T ≤ maxTime;
 //   trả về lần thử có tổng giá trị lớn nhất.
 // Bản dễ đọc nhất của đúng thuật toán này: reference/pack_reference.cpp (khoảng 100 dòng, chậm).
-// Bản ở đây cho kết quả giống hệt từng bit (-DPACK_VERIFY so hai bản), nhưng nhanh hơn nhiều nhờ:
+// Bản ở đây cho kết quả giống hệt từng bit (tests/check.sh so hai bản), nhưng nhanh hơn nhiều nhờ:
 //   (1) lối tắt: nếu lấy HẾT mọi món trên lộ trình mà vẫn khả thi thì đó là đáp án (pack_items);
 //   (2) thay vì tính lại T(S ∪ {j}) từ đầu cho mỗi món, ước lượng phần tăng thêm Δt bằng một cận dưới
 //       và một cận trên rẻ; chỉ khi hai cận không quyết định được mới tính chính xác (StationRoute).
@@ -35,7 +35,9 @@ struct Packing {
 };
 
 struct PackParameter {
-    int ptries = 20;   // số lần thử với (θ, δ, γ) khác nhau; main đặt bằng --ptries
+    int ptries = 20;        // số lần thử với (θ, δ, γ) khác nhau; main đặt bằng --ptries
+    bool sds = true;        // --sds 0: tắt cận Σd/s² (ablation; lời giải giống hệt, chỉ chậm hơn)
+    bool fastpath = true;   // --fastpath 0: tắt lối tắt "lấy hết" (ablation; lời giải giống hệt)
 } packParams;
 
 // ---- dữ liệu cố định của instance (packInit) ----
@@ -180,7 +182,7 @@ static void score_and_sort_items(const int* tour, int L, int n_items, double rou
 //   T_hi + cận trên  ≤ maxTime (có biên)  → nhận món, khỏi tính (T_lo, T_hi được cộng thêm hai cận);
 //   còn lại → tính chính xác thời gian mới từ p đến đích (exact_check).
 // Biên an toàn 1e-9·maxTime lớn hơn nhiều sai số làm tròn, nên mọi quyết định trùng với cách tính
-// chính xác (đã kiểm với -DPACK_VERIFY).
+// chính xác (tests/check.sh so với reference/pack_reference.cpp).
 // ============================================================================================
 static int station_prev[MAX_CITIES], station_next[MAX_CITIES], seg_len[MAX_CITIES];
 static long load_at[MAX_CITIES];
@@ -188,10 +190,8 @@ static double time_after[MAX_CITIES], new_time_after[MAX_CITIES];
 static long load_after[MAX_CITIES], new_load_after[MAX_CITIES];
 static long long fen_len_arr[MAX_CITIES + 2], fen_load_arr[MAX_CITIES + 2];
 static int fen_count_arr[MAX_CITIES + 2];
-#ifndef NO_SDS
 // cận Σd/s²: vận tốc và d/v² của đoạn vào q tại lần dựng A gần nhất; Fenwick của d/v²
 static double seg_speed[MAX_CITIES], seg_A[MAX_CITIES], fen_A_arr[MAX_CITIES + 2];
-#endif
 
 const double TIME_EPS = 1e-9;   // biên tuyệt đối khi loại món bằng cận
 
@@ -215,11 +215,11 @@ struct StationRoute {
     double time_lo = 0, time_hi = 0;    // cận dưới / trên của T hiện tại
     int first_stale = INT_MAX;          // time_after/load_after chỉ đúng với trạm ở vị trí < first_stale
     double SAFE = 0, REJ = 0;           // maxTime·(1 − 1e-9) và maxTime·(1 + 1e-9) + TIME_EPS
-#ifndef NO_SDS
+    // cận Σd/s² (chỉ dùng khi sds = packParams.sds)
+    bool sds = true;
     Fenwick<double> fen_A;
     double A_total = 0, slowest = 0;    // A = Σ d/v² và vận tốc chậm nhất tại lần dựng A
     long load_since_A = 0;              // khối lượng đã nhận kể từ lần dựng A
-#endif
 
     // lộ trình rỗng: chỉ một đoạn 0 → đích
     void start(const int* tour_, int L_) {
@@ -236,12 +236,13 @@ struct StationRoute {
         first_stale = INT_MAX;
         time_hi = time_exact; time_lo = time_exact;
         SAFE = maxTime * (1.0 - 1e-9);
-#ifndef NO_SDS
-        REJ = maxTime * (1.0 + 1e-9) + TIME_EPS;
-        fen_A.init(fen_A_arr, L);
-        A_total = 0; slowest = maxSpeed; load_since_A = 0;
-        rebuild_A();
-#endif
+        sds = packParams.sds;
+        if (sds) {
+            REJ = maxTime * (1.0 + 1e-9) + TIME_EPS;
+            fen_A.init(fen_A_arr, L);
+            A_total = 0; slowest = maxSpeed; load_since_A = 0;
+            rebuild_A();
+        }
     }
 
     // trả Fenwick và load_at về 0 cho lần thử sau (chỉ ở các trạm, không quét cả tour)
@@ -287,7 +288,6 @@ struct StationRoute {
         return c.detour / v_min + nu * (double)c.w * (double)c.len_after / (v_min * v_min);
     }
 
-#ifndef NO_SDS
     // Dựng lại A = Σ d_q / v_q² từ trạng thái chính xác hiện tại. O(L).
     void rebuild_A() {
         SP(pk.rebuild_n++; pk.rebuild_len += L);
@@ -338,7 +338,6 @@ struct StationRoute {
         hi = min(cheap_hi, hi2); lo = max(lo, lo2);
         return true;
     }
-#endif
 
     // Tính lại chính xác time_after/load_after từ trạm cũ nhất bị lỗi thời đến đích.
     void refresh_times() {
@@ -397,10 +396,8 @@ struct StationRoute {
             const double speed = maxSpeed - nu * load;
             t += seg_len[q] / speed;
             if (t > maxTime) { PK_INC(exact_rej); return false; }   // luật của thop_check.py: T ≤ maxTime
-#ifndef NO_SDS
-            // độ trễ so với lịch cũ chỉ tăng dọc tour, nên T cuối ≥ time_exact + độ trễ hiện tại
-            if (q != p && time_exact + (t - time_after[q]) > REJ) { PK_INC(exact_rej); return false; }
-#endif
+            // (sds) độ trễ so với lịch cũ chỉ tăng dọc tour, nên T cuối ≥ time_exact + độ trễ hiện tại
+            if (sds && q != p && time_exact + (t - time_after[q]) > REJ) { PK_INC(exact_rej); return false; }
             load += load_at[tour[q]];
             new_time_after[q] = t;
             new_load_after[q] = load;
@@ -418,17 +415,17 @@ struct StationRoute {
     // Món đã được nhận: cập nhật tổng tiền tố (và A).
     void commit(const Candidate& c) {
         fen_load.add(c.pos, c.w);
-#ifndef NO_SDS
-        if (c.new_station) {   // đoạn vào next_pos bị tách làm hai; cả hai giữ vận tốc lúc dựng A
-            const double sn = seg_speed[c.next_pos], a_out = c.d_out / (sn * sn);
-            seg_speed[c.pos] = sn; seg_A[c.pos] = c.d_in / (sn * sn);
-            fen_A.add(c.pos, seg_A[c.pos]);
-            fen_A.add(c.next_pos, a_out - seg_A[c.next_pos]);
-            A_total += seg_A[c.pos] + a_out - seg_A[c.next_pos];
-            seg_A[c.next_pos] = a_out;
+        if (sds) {
+            if (c.new_station) {   // đoạn vào next_pos bị tách làm hai; cả hai giữ vận tốc lúc dựng A
+                const double sn = seg_speed[c.next_pos], a_out = c.d_out / (sn * sn);
+                seg_speed[c.pos] = sn; seg_A[c.pos] = c.d_in / (sn * sn);
+                fen_A.add(c.pos, seg_A[c.pos]);
+                fen_A.add(c.next_pos, a_out - seg_A[c.next_pos]);
+                A_total += seg_A[c.pos] + a_out - seg_A[c.next_pos];
+                seg_A[c.next_pos] = a_out;
+            }
+            load_since_A += c.w;
         }
-        load_since_A += c.w;
-#endif
         if (c.new_station) {
             fen_len.add(c.pos, c.d_in);
             fen_len.add(c.next_pos, (long long)c.d_out - c.d_old);
@@ -444,19 +441,17 @@ struct StationRoute {
         if (time_lo + lo > maxTime + TIME_EPS) { PK_INC(lb_skip); return false; }
         const double cheap_hi = cheap_upper(c, load + c.w);
         double hi = cheap_hi;
-#ifndef NO_SDS
-        if (time_hi + cheap_hi > SAFE && !tighten_with_sds(c, cheap_hi, lo, hi)) return false;
-#endif
+        if (sds && time_hi + cheap_hi > SAFE && !tighten_with_sds(c, cheap_hi, lo, hi)) return false;
         bool sure = (time_hi + hi <= SAFE);   // chắc chắn kịp giờ mà không cần tính chính xác
         if (!sure && first_stale != INT_MAX) {
             refresh_times();                  // cận đã lỏng vì nhiều lần nhận "chắc chắn": làm mới
-#ifndef NO_SDS
-            if (!tighten_with_sds(c, cheap_hi, lo, hi)) return false;
-            if (time_hi + hi > SAFE && load_since_A > 0) {   // A cũ quá lỏng: dựng lại rồi thử lần nữa
-                rebuild_A();
+            if (sds) {
                 if (!tighten_with_sds(c, cheap_hi, lo, hi)) return false;
+                if (time_hi + hi > SAFE && load_since_A > 0) {   // A cũ quá lỏng: dựng lại rồi thử lần nữa
+                    rebuild_A();
+                    if (!tighten_with_sds(c, cheap_hi, lo, hi)) return false;
+                }
             }
-#endif
             sure = (time_hi + hi <= SAFE);
         }
         if (!sure) {   // cận dưới cổ điển: đi vòng ở v_max và mang w suốt quãng còn lại đến đích ở v_max
@@ -546,7 +541,7 @@ static Packing greedy_pack(const int* tour, int tourLen) {
 // thì đó là đáp án tối ưu cho lộ trình này, và greedy_pack cũng sẽ trả đúng kế hoạch đó (mọi tập con
 // của một tập khả thi đều khả thi, vì bỏ trạm chỉ làm đường ngắn đi — bất đẳng thức tam giác). Khi đó
 // bỏ qua toàn bộ việc tính điểm, sắp xếp, tham lam. Vẫn rút 3·ptries số ngẫu nhiên như greedy_pack
-// để dãy số ngẫu nhiên về sau không đổi. Kiểm chứng: -DFP_VERIFY. Tắt để so sánh: -DNO_FASTPATH.
+// để dãy số ngẫu nhiên về sau không đổi. Kiểm chứng: tests/check.sh. Tắt để so sánh: --fastpath 0.
 // ============================================================================================
 struct FastPathStat {
     long long calls = 0, hits = 0, fallback = 0, fb_cap = 0, fb_time = 0;
@@ -556,7 +551,7 @@ struct FastPathStat {
 static inline double fp_now() { return chrono::duration<double>(chrono::steady_clock::now().time_since_epoch()).count(); }
 
 // 0 = khả thi, 1 = quá tải, 2 = trễ giờ. Cùng mô hình trạm và cùng phép tính với greedy_pack.
-[[maybe_unused]] static int fits_if_take_everything(const int* tour, int tourLen, long long& W, long long& P, double& t) {
+static int fits_if_take_everything(const int* tour, int tourLen, long long& W, long long& P, double& t) {
     const int dest = tour[tourLen - 1];
     int prev_station = 0;
     long load = 0;
@@ -576,7 +571,7 @@ static inline double fp_now() { return chrono::duration<double>(chrono::steady_c
     return 0;
 }
 
-[[maybe_unused]] static Packing take_everything(const int* tour, int tourLen, long long W, long long P) {
+static Packing take_everything(const int* tour, int tourLen, long long W, long long P) {
     Packing plan;
     memset(plan.picked, 0, nItems);
     long long n = 0;
@@ -596,42 +591,32 @@ static inline double fp_now() { return chrono::duration<double>(chrono::steady_c
 Packing pack_items(const int* tour, int tourLen) {
     const double t0 = fp_now();
     fp.calls++;
-    [[maybe_unused]] const long seed_in = seed;   // trạng thái RNG lúc vào, cho các verify hook
-#ifndef NO_FASTPATH
-    long long W, P; double t_all;
-    const int r = fits_if_take_everything(tour, tourLen, W, P, t_all);
-    const double t1 = fp_now();
-    if (r == 0) {
-        fp.hits++; fp.t_check_hit += t1 - t0;
-        ++g_pack_calls;
-        Packing plan = take_everything(tour, tourLen, W, P);
-        const double t2 = fp_now();
-        fp.t_fill += t2 - t1; fp.t_total += t2 - t0;
-        SP(g_pk_end_tsc = pk_tsc());
-        VERIFY_FASTPATH_HIT(tour, tourLen, seed_in, plan, W, P, t_all);
-        VERIFY_PACK(tour, tourLen, seed_in, plan);
-        return plan;
+    double t1 = t0;
+    if (packParams.fastpath) {
+        long long W, P; double t_all;
+        const int r = fits_if_take_everything(tour, tourLen, W, P, t_all);
+        t1 = fp_now();
+        if (r == 0) {
+            fp.hits++; fp.t_check_hit += t1 - t0;
+            ++g_pack_calls;
+            Packing plan = take_everything(tour, tourLen, W, P);
+            const double t2 = fp_now();
+            fp.t_fill += t2 - t1; fp.t_total += t2 - t0;
+            SP(g_pk_end_tsc = pk_tsc());
+            return plan;
+        }
+        fp.fallback++; (r == 1 ? fp.fb_cap : fp.fb_time)++;
+        fp.t_check_fb += t1 - t0;
     }
-    fp.fallback++; (r == 1 ? fp.fb_cap : fp.fb_time)++;
-    fp.t_check_fb += t1 - t0;
-#else
-    const double t1 = t0;
-#endif
     Packing plan = greedy_pack(tour, tourLen);
     const double t2 = fp_now();
     fp.t_full_fb += t2 - t1; fp.t_total += t2 - t0;
     SP(g_pk_end_tsc = pk_tsc());
-    VERIFY_FASTPATH_MISS(tour, tourLen, plan);
-    VERIFY_PACK(tour, tourLen, seed_in, plan);
     return plan;
 }
 
 void fp_report() {
-#ifdef NO_FASTPATH
-    printf("[fp] mode=OFF (baseline: pack_full only)\n");
-#else
-    printf("[fp] mode=ON\n");
-#endif
+    printf(packParams.fastpath ? "[fp] mode=ON\n" : "[fp] mode=OFF (baseline: pack_full only)\n");
     printf("[fp] pack() calls=%lld hits=%lld (%.1f %%) fallback=%lld (capacity=%lld time=%lld)\n",
            fp.calls, fp.hits, fp.calls ? 100.0 * fp.hits / fp.calls : 0.0, fp.fallback, fp.fb_cap, fp.fb_time);
     printf("[fp] check time: hits %.4f s, fallbacks %.4f s, cities scanned %lld\n",
@@ -639,5 +624,4 @@ void fp_report() {
     printf("[fp] fill (all-items plan + RNG skip): %.4f s for %lld items\n", fp.t_fill, fp.hit_items);
     printf("[fp] pack_full() time on fallback (or all, if OFF) calls: %.3f s\n", fp.t_full_fb);
     printf("[fp] total pack() time: %.3f s\n", fp.t_total);
-    VERIFY_REPORT();
 }

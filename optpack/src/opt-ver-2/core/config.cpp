@@ -24,6 +24,8 @@ public:
     int nn_ls = 20;
     int max_generations = 0; // testing only: 0 = use time limit, N = stop after N gens
     int prepack = 0;         // 1 = also pack every ant BEFORE LS (old behaviour, enables LS revert); 0 = pack only after LS
+    int sds = 1;             // 0 = pack without the Σd/s² bound (ablation: same solutions, slower)
+    int fastpath = 1;        // 0 = pack without the take-everything shortcut (ablation: same solutions)
     // station-route polish of the best solution (extensions/polish/). Default = configuration P2 of E8/E10.
     int polish = 2;              // 0 = off, 1 = once at the end, 2 = also every polish_every generations
     int polish_every = 100;      // --polish 2: period in generations (only if the best changed)
@@ -65,6 +67,8 @@ static bool set_option(Parameter& p, const string& a, const string& v) {
     else if (a == "--nnls")                                  p.nn_ls = stoi(v);
     else if (a == "--max-generations")                       p.max_generations = stoi(v);
     else if (a == "--prepack")                               p.prepack = stoi(v);
+    else if (a == "--sds")                                   p.sds = stoi(v);
+    else if (a == "--fastpath")                              p.fastpath = stoi(v);
     else if (a == "--polish")                                p.polish = stoi(v);
     else if (a == "--polish-every")                          p.polish_every = stoi(v);
     else if (a == "--polish-reserve")                        p.polish_reserve = stod(v);
@@ -102,8 +106,9 @@ static bool check_ranges(const Parameter& p) {
         return false;
     }
     if (p.alpha1 < 0 || p.alpha2 < 0 || p.max_generations < 0 || (p.prepack != 0 && p.prepack != 1) ||
+        (p.sds != 0 && p.sds != 1) || (p.fastpath != 0 && p.fastpath != 1) ||
         p.polish < 0 || p.polish > 2 || p.polish_every < 1 || p.polish_reserve < 0 || p.polish_max_s <= 0) {
-        log_debug("main: error: invalid parameter range (alpha/beta >= 0, max-generations >= 0, prepack 0|1, "
+        log_debug("main: error: invalid parameter range (alpha/beta >= 0, max-generations >= 0, prepack 0|1, sds 0|1, fastpath 0|1, "
                   "polish 0..2, polish-every >= 1, polish-reserve >= 0, polish-max > 0).");
         return false;
     }
@@ -192,6 +197,8 @@ bool open_run_logs() {
     fprintf(f, "--localsearch        %d\n", p.local_search_flag);
     fprintf(f, "--nnls               %d\n", p.nn_ls);
     fprintf(f, "--prepack            %d\n", p.prepack);
+    if (!p.sds) fprintf(f, "--sds                0\n");
+    if (!p.fastpath) fprintf(f, "--fastpath           0\n");
     if (p.polish)
         fprintf(f, "--polish             %d (every %d, reserve %.1f s, max %.1f s)\n",
                 p.polish, p.polish_every, p.polish_reserve, p.polish_max_s);

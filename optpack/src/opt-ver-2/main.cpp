@@ -2,7 +2,7 @@
 // Build: g++ -std=c++17 -O2 [-Wl,--stack,1073741824 on Windows] -o optv2 main.cpp
 // This file is the table of contents: the modules below are compiled as one unit, in this order.
 #include <bits/stdc++.h>
-#include "core/common.cpp"            // array limits, RNG, clock, log_debug (+ diagnostics, verify hooks)
+#include "core/common.cpp"            // array limits, RNG, clock, log_debug (+ diagnostics)
 #include "core/config.cpp"            // command-line parameters
 #include "core/instance.cpp"          // cities, items, distances, kNN
 #include "core/packing.cpp"           // choose the items for a fixed route
@@ -17,7 +17,6 @@
 #include "core/setup.cpp"             // initial solution, initial pheromone, time limit
 #include "extensions/polish/polish_aco.cpp"   // --polish: station-route polish of the best solution
 #include "core/output.cpp"            // final summary and .sol file
-#include "tests/verify_hooks.cpp"     // bodies of the *_VERIFY hooks (empty unless a flag is set)
 using namespace std;
 
 int main(int argc, char* argv[]) {

@@ -108,10 +108,6 @@ int main(int argc, char** argv) {
         for (long id : out_ids) { fo << (first ? "" : ", ") << id; first = false; }
         fo << "]\n";
     }
-#ifdef SLS_VERIFY
-    printf("VERIFY,%lld,%lld,%lld,%lld,%lld,%.3g\n", sls::g_verify.checks, sls::g_verify.bad_T, sls::g_verify.bad_load,
-           sls::g_verify.bad_pos, sls::g_verify.bad_perm, sls::g_verify.max_rel);
-#endif
     double ms = chrono::duration<double, milli>(chrono::steady_clock::now() - t0).count();
     printf("RESULT,%lld,%lld,%.4f,%.3f,%.3f,%.3f,%.0f,%d,%d,%lld,%ld,%lld,%lld,%lld,%lld,%lld,%lld,%.0f\n",
            P0, R.P, 100.0 * (R.P - P0) / max(1LL, P0), T0, T_after_ls1, R.T, maxTime, a0, R.m(), R.W, capacity,

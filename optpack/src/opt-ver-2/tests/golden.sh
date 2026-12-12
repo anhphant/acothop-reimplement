@@ -5,7 +5,9 @@
 # DÙNG:     tests/golden.sh <out_dir> [extra g++ flags...]
 #           FINGERPRINT_ONLY=1 tests/golden.sh <out_dir>   -> chỉ tính lại golden.txt từ *.out/*.sol có sẵn
 #           ví dụ: tests/golden.sh /tmp/g0            -> out_dir/golden.txt
-#                  tests/golden.sh /tmp/g1 -DNO_SDS    (so với g0: phải giống hệt)
+#                  tests/golden.sh /tmp/g1 -O3         (so với g0: phải giống hệt)
+#           Các cấu hình *s / *f chạy lại G1, G3, G4b với --sds 0 / --fastpath 0: dấu vân tay phải trùng
+#           cấu hình gốc (hai tùy chọn ablation không đổi lời giải); script báo lỗi nếu khác.
 # CẦN:      g++ (C++17), md5sum; chạy từ bất kỳ đâu (đường dẫn tính từ vị trí script).
 set -euo pipefail
 
@@ -36,6 +38,12 @@ CONFIGS=(
   "G6a|$E51|--localsearch 0|100"
   "G6b|$I/pla7397-thop/pla7397_10_bsc_10_03.thop|--localsearch 0|20"
   "G7|$I/pla7397-thop/pla7397_10_bsc_10_03.thop|--polish 1 --polish-reserve 0|30"
+  "G1s|$E51|--sds 0|500"
+  "G1f|$E51|--fastpath 0|500"
+  "G3s|$I/pla7397-thop/pla7397_10_bsc_10_03.thop|--sds 0|30"
+  "G3f|$I/pla7397-thop/pla7397_10_bsc_10_03.thop|--fastpath 0|30"
+  "G4bs|$I/pla33810-thop/pla33810_10_bsc_10_03.thop|--sds 0|30"
+  "G4bf|$I/pla33810-thop/pla33810_10_bsc_10_03.thop|--fastpath 0|30"
 )
 
 run_one() {
@@ -49,14 +57,26 @@ printf '%s\n' "${CONFIGS[@]}" | xargs -P "${JOBS:-6}" -I{} bash -c 'run_one "$@"
 fi
 
 : >"$OUT/golden.txt"
-for c in "${CONFIGS[@]}"; do
-  tag="${c%%|*}"
+fingerprint() {   # $1 = tag
+  local tag="$1"
   {
     echo "== $tag"
     echo "sol $(md5sum <"$OUT/$tag.sol" | cut -c1-32)"
     # bỏ cột thời gian: chỉ giữ profit + iteration
     grep -E '^best ' "$OUT/$tag.out" | sed -E 's/,[[:space:]]+time.*//' | md5sum | sed 's/ .*/ best-trajectory/'
     grep -E '^(Generations|Packing calls|Best objective):' "$OUT/$tag.out"
-  } >>"$OUT/golden.txt"
+  }
+}
+ABL=""
+for c in "${CONFIGS[@]}"; do
+  tag="${c%%|*}"
+  case "$tag" in
+    *s|*f) base="${tag%?}"   # ablation twin: same fingerprint as the base config, not listed in golden.txt
+           if ! diff -q <(fingerprint "$base" | tail -n +2) <(fingerprint "$tag" | tail -n +2) >/dev/null; then
+             echo "ABLATION MISMATCH: $tag differs from $base"; ABL=1
+           fi ;;
+    *) fingerprint "$tag" >>"$OUT/golden.txt" ;;
+  esac
 done
+[ -z "$ABL" ] && echo "ablation twins (--sds 0, --fastpath 0): identical to their base configs"
 echo "golden -> $OUT/golden.txt"

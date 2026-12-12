@@ -3,8 +3,7 @@
 //           Pheromone::best_next() + nextGrid là bản nhanh của nó.
 // ĐẦU VÀO:  thành phố hiện tại i, mảng visited[].
 // ĐẦU RA:   thành phố được chọn, hoặc nCities + 1 nếu không còn thành phố nào.
-// GỌI TỪ:   chỉ từ kiểm chứng (-DNEXT_VERIFY, tests/verify_hooks.cpp).
-#pragma once
+// GỌI TỪ:   chỉ từ tests/check_main.cpp.
 int best_next_scan(int i, const bool* visited) {
     int next_city = nCities + 1;   // sentinel == instance.n
     double value_best = -1.0;      // total values are always >= 0

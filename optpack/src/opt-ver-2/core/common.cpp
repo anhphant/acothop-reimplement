@@ -1,7 +1,7 @@
 // LÀM GÌ:   hằng số kích thước mảng, bộ sinh số ngẫu nhiên (ran01, giống aco++), đồng hồ của run
 //           (start_time, elapsed_time), ghi log ra stderr (log_debug).
 // GỌI TỪ:   mọi module (include đầu tiên trong main.cpp và tools/). Kéo theo diagnostics/profiler.cpp
-//           và tests/verify_hooks.h để mọi file dùng được macro SP/PK_*/VERIFY_* (rỗng khi không bật cờ).
+//           để mọi file dùng được macro SP/PK_* (rỗng khi không bật cờ).
 
 #include <bits/stdc++.h>
 using namespace std;
@@ -53,4 +53,3 @@ void log_debug(Args&&... args) {
 }
 
 #include "../diagnostics/profiler.cpp"   // measurement only (STAT_PROF); empty macros otherwise
-#include "../tests/verify_hooks.h"        // verification hooks (*_VERIFY); empty macros otherwise

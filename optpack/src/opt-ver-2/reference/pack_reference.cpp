@@ -3,7 +3,7 @@
 //           Đọc file này để hiểu pack_items() làm gì; core/packing.cpp chỉ là bản chạy nhanh của nó.
 // ĐẦU VÀO:  tour mở tour[0] = 0 (xuất phát) ... tour[L-1] = đích; seed RNG toàn cục.
 // ĐẦU RA:   Packing (món được chọn, tổng profit, tổng weight). Tiêu hao đúng 3 * ptries lần ran01().
-// GỌI TỪ:   chỉ từ kiểm chứng (-DPACK_VERIFY, tests/verify_hooks.cpp). Chậm: O(số món × số station).
+// GỌI TỪ:   chỉ từ tests/check_main.cpp. Chậm: O(số món × số station).
 // MÔ HÌNH:  station = thành phố có nhặt ít nhất 1 món, cộng thêm đích. Đi thẳng từ station này sang
 //           station kế tiếp theo thứ tự tour; tốc độ trên một đoạn = vmax - nu * (khối lượng đã nhặt
 //           trước đoạn đó). Khả thi khi tổng khối lượng <= capacity và T <= maxTime (như thop_check.py).

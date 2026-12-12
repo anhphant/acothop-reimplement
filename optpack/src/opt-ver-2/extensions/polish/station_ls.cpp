@@ -62,30 +62,6 @@ void rebuild(Route& R) {
     for (int k = 0; k < n; ++k) R.pos[R.A[k]] = k;
 }
 
-// -DSLS_VERIFY: sau mỗi bước được nhận, tính lại T, tải và vị trí từ đầu rồi so với giá trị cập nhật dần.
-struct VerifyStats { long long checks = 0, bad_T = 0, bad_load = 0, bad_pos = 0, bad_perm = 0; double max_rel = 0; } g_verify;
-static void verify_route(const Route& R) {
-#ifdef SLS_VERIFY
-    g_verify.checks++;
-    const int n = (int)R.A.size();
-    long long w = R.wst[R.A[0]]; double T = 0, Tinc = 0; bool bl = false, bp = false;
-    for (int k = 1; k < n; ++k) {
-        if (R.Wb[k] != w) bl = true;
-        T += distance(R.A[k - 1], R.A[k]) / speed(w);
-        Tinc += R.legT[k];
-        w += R.wst[R.A[k]];
-    }
-    for (int k = 0; k < n; ++k) if (R.pos[R.A[k]] != k) bp = true;
-    double rel = fabs(T - R.T) / max(1.0, T), rel2 = fabs(T - Tinc) / max(1.0, T);
-    g_verify.max_rel = max(g_verify.max_rel, max(rel, rel2));
-    if (rel > 1e-9 || rel2 > 1e-9) g_verify.bad_T++;
-    if (bl) g_verify.bad_load++;
-    if (bp) g_verify.bad_pos++;
-#else
-    (void)R;
-#endif
-}
-
 // Lớn nhất cnt trong [0, n − 1] mà fits(cnt) đúng (tìm nhị phân; fits(0) coi như đúng, cnt = n đã hỏng).
 template <class F> static int largest_fitting_prefix(int n, F fits) {
     int lo = 0, hi = n - 1;
@@ -103,6 +79,9 @@ template <class F> static int largest_fitting_prefix(int n, F fits) {
  * Mỗi bước chỉ đổi một cửa sổ vị trí lo..hi, nên chỉ cần tính lại thời gian các chặng lo..hi+1 (O(cửa sổ)).
  * Nhận bước đầu tiên làm T giảm hơn 1e-7. Các trạm quanh chỗ vừa đổi được đưa lại vào hàng đợi. */
 struct LSStats { long long oropt = 0, twoopt = 0, evals = 0; double gain_T = 0; };
+// Gọi sau mỗi bước được nhận, khi Wb/legT/T vừa được cập nhật dần (tests/check_main.cpp dùng để so với
+// giá trị tính lại từ đầu). nullptr = không gọi.
+using StepHook = void (*)(const Route&);
 
 // Thời gian các chặng lo..hi+1 nếu vị trí lo..hi chứa seq[0..hi−lo] (A[lo−1] và A[hi+1] giữ nguyên).
 static double window_time(const Route& R, int lo, int hi, const int* seq) {
@@ -137,12 +116,13 @@ struct RouteLS {
     int (*knn)[MAX_KN];
     const int K, L, m;
     LSStats& st;
+    StepHook after_step;
     vector<int> buf;              // cửa sổ mới đang thử
     vector<char> queued;          // thành phố → đang trong hàng đợi
     deque<int> q;
 
-    RouteLS(Route& R_, int (*knn_)[MAX_KN], int K_, int L_, LSStats& st_)
-        : R(R_), knn(knn_), K(K_), L(L_), m(R_.m()), st(st_), buf(2 * L_ + 8), queued(nCities + 1, 0) {
+    RouteLS(Route& R_, int (*knn_)[MAX_KN], int K_, int L_, LSStats& st_, StepHook after_step_)
+        : R(R_), knn(knn_), K(K_), L(L_), m(R_.m()), st(st_), after_step(after_step_), buf(2 * L_ + 8), queued(nCities + 1, 0) {
         for (int k = 1; k <= m; ++k) { q.push_back(R.A[k]); queued[R.A[k]] = 1; }
     }
 
@@ -155,7 +135,8 @@ struct RouteLS {
         st.evals++;
         const double d = window_time(R, lo, hi, buf.data()) - current_window_time(R, lo, hi);
         if (!(d < -1e-7)) return false;
-        apply_window(R, lo, hi, buf.data()); R.T += d; st.gain_T -= d; counter++; verify_route(R);
+        apply_window(R, lo, hi, buf.data()); R.T += d; st.gain_T -= d; counter++;
+        if (after_step) after_step(R);
         push(lo - 1); push(lo); push(hi); push(hi + 1);
         return true;
     }
@@ -225,16 +206,10 @@ struct RouteLS {
     }
 };
 
-void route_ls(Route& R, int (*knn)[MAX_KN], int K, int L, LSStats& st, double time_budget_s) {
+void route_ls(Route& R, int (*knn)[MAX_KN], int K, int L, LSStats& st, double time_budget_s,
+              StepHook after_step = nullptr) {
     rebuild(R);
-#ifdef SLS_VERIFY
-    vector<int> perm0(R.A.begin(), R.A.end()); sort(perm0.begin(), perm0.end());
-#endif
-    RouteLS(R, knn, K, L, st).run(time_budget_s);
-#ifdef SLS_VERIFY
-    // LS không được thêm hay bớt trạm nào
-    { vector<int> perm1(R.A.begin(), R.A.end()); sort(perm1.begin(), perm1.end()); if (perm1 != perm0) g_verify.bad_perm++; }
-#endif
+    RouteLS(R, knn, K, L, st, after_step).run(time_budget_s);
     rebuild(R);
 }
 

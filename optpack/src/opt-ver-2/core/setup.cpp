@@ -113,6 +113,8 @@ void ACOinit() {
     assert(params.number_of_ants > 0 && params.number_of_ants <= MAX_ANTS && params.time_limit > 0.0);
 
     packParams.ptries = params.ptries;
+    packParams.sds = params.sds != 0;
+    packParams.fastpath = params.fastpath != 0;
     ls_init();
     seed = params.seed;
     solver.init_upper_bound();   // MMAS: UB = sum of all item profits (fitness = UB + 1 - profit)

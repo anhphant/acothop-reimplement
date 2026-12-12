@@ -1,10 +1,10 @@
 // LÀM GÌ:   "định nghĩa" của tour láng giềng gần nhất ban đầu: quét O(n) mỗi bước, O(n^2) cả tour
 //           (bản cũ của core/setup.cpp nearest_neighbor_tour, trước 12/12/2026).
 //           Bản mặc định dùng nextGrid và cho đúng tour này (docs/1212report.md, S6).
-// GỌI TỪ:   core/setup.cpp khi build với -DNG_INIT_SCAN.
+// GỌI TỪ:   chỉ từ tests/check_main.cpp.
 // Greedy open tour 0 -> ... -> nCities-1: from the current city, go to the nearest unvisited
 // city (rounded distance, lowest index on ties); the destination nCities-1 comes last.
-static void nearest_neighbor_tour(State& s) {
+static void nearest_neighbor_tour_scan(State& s) {
     vector<bool> visited(nCities, false);
     int len = 0;
     s.sequence[len++] = 0;

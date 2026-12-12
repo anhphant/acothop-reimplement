@@ -68,7 +68,6 @@ struct Ant {
             log_debug("ant: no unvisited city left at step ", state.sequenceSize, " (cannot happen)");
             abort();
         }
-        VERIFY_NEXT(current.id, memory.visited_components, next_city);   // -DNEXT_VERIFY: vs the O(n) scan
         SP(tr.choice(4));
         visit_component(componentList[next_city]);
     }

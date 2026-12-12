@@ -4,7 +4,7 @@
 //           (và vài cung đặc biệt trong một map). Kết quả giống hệt ma trận n x n của bản gốc.
 // ĐẦU VÀO:  knn[], params (alpha, beta, rho).
 // GỌI TỪ:   core/ant.cpp (đọc), core/solver.cpp (rải, giới hạn, restart), main.cpp (bay hơi).
-// TÀI LIỆU: README.md §1–§2; bản tham chiếu của best_next: reference/best_next_scan.cpp (-DNEXT_VERIFY).
+// TÀI LIỆU: README.md §1–§2; bản tham chiếu của best_next: reference/best_next_scan.cpp (so bằng tests/check.sh).
 
 #include <bits/stdc++.h>
 using namespace std;
@@ -164,12 +164,9 @@ private:
 
     // Directed value as in the old full matrix, served from the flat kNN store when
     // possible; the map is consulted only for non-kNN pairs.
+    // rev_rank replaces nn_rank(j, i) and the map is skipped when no pair {i,*} is stored;
+    // tests/check_main.cpp compares this with the plain lookup (PheromoneCheck::read_dir_plain).
     float read_dir(int i, int j) const {
-        const float v = read_dir_fast(i, j);
-        VERIFY_PHE(i, j, v, read_dir_ref(i, j), rev_rank(i, j), nn_rank(j, i));   // -DPHE_VERIFY
-        return v;
-    }
-    float read_dir_fast(int i, int j) const {
         int k = nn_rank(i, j);
         if (k >= 0) return phe_nn[i][k];
         k = rev_rank(i, j);        // == nn_rank(j, i)
@@ -179,16 +176,7 @@ private:
         if (it != nn.end()) return dir(i, j, it->second);
         return base;
     }
-    // Old lookup path (nn_rank(j,i) + unconditional nn.find): the reference for -DPHE_VERIFY.
-    float read_dir_ref(int i, int j) const {
-        int k = nn_rank(i, j);
-        if (k >= 0) return phe_nn[i][k];
-        k = nn_rank(j, i);
-        if (k >= 0) return rev_phe[j][k];
-        auto it = nn.find(key(i, j));
-        if (it != nn.end()) return dir(i, j, it->second);
-        return base;
-    }
+    friend struct PheromoneCheck;   // tests/check_main.cpp reads the private store
 
 public:
     void init(int n_, double initial_trail) {

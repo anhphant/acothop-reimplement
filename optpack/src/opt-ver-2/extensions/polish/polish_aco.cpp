@@ -22,14 +22,9 @@ static int g_pknn[MAX_CITIES][MAX_KN];
 static bool g_pknn_ready = false;
 static double g_polished_cost = -1;         // best_cost right after the last polish
 
-// polish s in place within budget_s seconds; returns the new profit
-static long long polish_state(State& s, double budget_s, int iteration, const char* tag) {
-    const int K = 16, L = 1000;
-    const auto t0 = chrono::steady_clock::now();
-    auto left = [&]() { return budget_s - chrono::duration<double>(chrono::steady_clock::now() - t0).count(); };
-    if (!g_pknn_ready) { grid_knn(K, g_pknn); g_pknn_ready = true; }
+// station route of s: 0, the cities with picked items in tour order, the destination
+static sls::Route route_from_state(const State& s) {
     const int dest = (int)nCities - 1;
-
     sls::Route R;
     R.pos.assign(nCities + 1, -1);
     R.picked.assign(nItems, 0);
@@ -47,6 +42,16 @@ static long long polish_state(State& s, double budget_s, int iteration, const ch
     }
     R.A.push_back(dest);
     sls::rebuild(R);
+    return R;
+}
+
+// polish s in place within budget_s seconds; returns the new profit
+static long long polish_state(State& s, double budget_s, int iteration, const char* tag) {
+    const int K = 16, L = 1000;
+    const auto t0 = chrono::steady_clock::now();
+    auto left = [&]() { return budget_s - chrono::duration<double>(chrono::steady_clock::now() - t0).count(); };
+    if (!g_pknn_ready) { grid_knn(K, g_pknn); g_pknn_ready = true; }
+    sls::Route R = route_from_state(s);
     const long long P0 = R.P; const double T0 = R.T; const int a0 = R.m();
     if (P0 != s.packing.totalProfit || R.T > maxTime || R.W > capacity) {
         fprintf(stderr, "[polish] it=%d %s: input mismatch P=%lld/%ld T=%.3f W=%lld, skipped\n",
