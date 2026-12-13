@@ -1,18 +1,4 @@
-// LÀM GÌ:   "định nghĩa" của bước chọn đồ: cùng greedy với pack_items() nhưng KHÔNG có cận, cache,
-//           Fenwick hay fast path. Mỗi món được thử bằng cách tính lại toàn bộ thời gian đi.
-//           Đọc file này để hiểu pack_items() làm gì; core/packing.cpp chỉ là bản chạy nhanh của nó.
-// ĐẦU VÀO:  tour mở tour[0] = 0 (xuất phát) ... tour[L-1] = đích; seed RNG toàn cục.
-// ĐẦU RA:   Packing (món được chọn, tổng profit, tổng weight). Tiêu hao đúng 3 * ptries lần ran01().
-// GỌI TỪ:   chỉ từ tests/check_main.cpp. Chậm: O(số món × số station).
-// MÔ HÌNH:  station = thành phố có nhặt ít nhất 1 món, cộng thêm đích. Đi thẳng từ station này sang
-//           station kế tiếp theo thứ tự tour; tốc độ trên một đoạn = vmax - nu * (khối lượng đã nhặt
-//           trước đoạn đó). Khả thi khi tổng khối lượng <= capacity và T <= maxTime (như thop_check.py).
-//           Phép tính số thực theo đúng thứ tự của pack_items(), nên kết quả phải giống từng bit
-//           (với maxSpeed = 1, như mọi instance ThOP).
-
-// Total travel time when the per-city picked weight is wcity[] (stations = cities with
-// wcity > 0, plus the destination). Stops early once the limit is exceeded: the prefix
-// time only grows.
+// Definition of pack_items (tests only): the same greedy with an exact time recomputation per item.
 static double ref_travel_time(const int* tour, int tourLen, const long* wcity) {
     const int dest = tour[tourLen - 1];
     int prev = 0;
@@ -52,12 +38,11 @@ Packing pack_reference(const int* tour, int tourLen) {
         if (on_tour[cityIdToNodeIdx[items[j].city]]) cand.push_back(j);
 
     long best_profit = 0, best_weight = 0;
-    for (int attempt = 0; attempt < packParams.ptries; ++attempt) {
+    for (int attempt = 0; attempt < pack_ptries; ++attempt) {
         double theta = ran01(&seed), delta = ran01(&seed), gamma = ran01(&seed);
         const double s = theta + delta + gamma;
         theta /= s; delta /= s; gamma /= s;
 
-        // 1. score every candidate (lower = better), sort by (score, idx)
         order.clear();
         for (int j : cand) {
             const int node = cityIdToNodeIdx[items[j].city];
@@ -72,7 +57,6 @@ Packing pack_reference(const int* tour, int tourLen) {
         }
         sort(order.begin(), order.end());
 
-        // 2. greedy: keep an item iff capacity and time still hold with it
         long W = 0, P = 0;
         picked.clear();
         for (const ItemScore& is : order) {

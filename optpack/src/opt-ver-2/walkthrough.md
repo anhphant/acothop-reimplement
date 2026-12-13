@@ -47,11 +47,10 @@ Trên Linux, chạy `ulimit -s unlimited` (hoặc một giá trị đủ lớn) 
 
 | Muốn | Dùng |
 |---|---|
-| Ablation: tắt cận Σ d/s² (§4.4) | `--sds 0`. Lời giải giống hệt, chỉ chậm hơn |
-| Ablation: tắt all-items fast path (§4.7) | `--fastpath 0`. Lời giải giống hệt |
-| Kiểm "không đổi lời giải" sau khi sửa code | `tests/golden.sh <thư_mục_ra> [cờ g++]`: 9 cấu hình, so với lần chạy trước; tự kiểm `--sds 0` và `--fastpath 0` cho cùng dấu vân tay |
+| Ablation `--sds 0`, `--fastpath 0`, `--prepack 1` | đã xóa 12/12; dùng commit `0b31fe4` |
+| Kiểm "không đổi lời giải" sau khi sửa code | `tests/golden.sh <thư_mục_ra> [cờ g++]`: 9 cấu hình, so với lần chạy trước |
 | Kiểm bản nhanh == bản định nghĩa | `tests/check.sh <thư_mục_ra>` (chương trình `tests/check_main.cpp`): pack so với `reference/pack_reference.cpp`, fast path so với `greedy_pack()`, có/không cận Σd/s², `best_next` so với quét O(n), đọc pheromone nhanh so với tra cứu thẳng, tour NN so với quét O(n²), trạng thái cập nhật dần của station LS. Thay các cờ `-D*_VERIFY` cũ |
-| Đo | Luôn bật: dòng `[prof]` mỗi generation (stderr), `[fp]`, `[pack]`, `[stat]` cuối run (stdout); code ở `diagnostics/` |
+| Đo | Luôn bật: dòng `[prof]` mỗi generation (stderr), `[fp]`, `[pack]`, `[stat]` cuối run (stdout); bộ đếm ở `core/common.cpp`, in ở `core/output.cpp` |
 
 Giới hạn cứng nằm trong `core/common.cpp`: `MAX_CITIES = 86000`, `MAX_ITEMS = 860000`, `MAX_KN = 100`, `MAX_ANTS = 500`. Các giá trị này đủ cho pla85900_10.
 
@@ -77,7 +76,6 @@ Cấu hình dùng trong mọi thí nghiệm:
 | `--time` | 100 | Giới hạn thời gian (giây). Đây là giới hạn mềm, chỉ kiểm tra giữa các generation |
 | `--seed` | 1910 | Seed của bộ sinh số ngẫu nhiên |
 | `--ptries` | 1 | Số bộ (θ, δ, γ) thử cho mỗi lần pack |
-| `--prepack` | 0 | 1 = pack cả trước LS (hành vi cũ của teacher, cho phép hoàn tác LS) |
 | `--max-generations` | 0 | Dừng sau N generation thay vì theo thời gian. Dùng cho kiểm chứng bit-identical |
 | `--outputfile` | — | Ghi lời giải vào file. Kèm theo `<file>.log` theo định dạng ACO++ |
 | `--polish`, `--polish-every`, `--polish-reserve`, `--polish-max` | **2**, 100, 60, 30 | Đánh bóng lộ trình theo trạm (`extensions/polish/`). Mặc định là cấu hình P2 (GO ở E8 và E10, từ 2026-12-12). ACO dừng sớm `polish-reserve` giây để polish lần cuối. `--polish 0` tắt |
@@ -107,22 +105,19 @@ Bản đồ cho người không đọc code: `MAP.md`. `main.cpp` là mục lụ
 
 ```
 main.cpp                          mục lục + vòng lặp generation (khoảng 60 dòng)
-core/common.cpp                   hằng số MAX_*, RNG ran01, đồng hồ, log
+core/common.cpp                   hằng số MAX_*, RNG ran01, đồng hồ, log, bộ đếm đo (pack_stats, phase_times)
 core/config.cpp                   Parameter, parse_arguments(), phần đầu <output>.log
-core/instance.cpp                 đọc .thop, distance(), grid_knn(), cận trên UB
+core/instance.cpp                 đọc .thop, distance(), cận trên UB
 core/packing.cpp                  chọn đồ: fits_if_take_everything + fast path, greedy_pack  (§4.2, §4.4, §4.5, §4.7)
-core/route.cpp                    Component, knn[], State (lộ trình + kế hoạch chọn đồ)
-core/nextgrid.cpp                 lưới + danh sách 128 láng giềng dự phòng cho choose_best_next   (§3.1)
+core/nextgrid.cpp                 lưới + 128 láng giềng gần nhất mỗi thành phố: choose_best_next, kNN, 2-opt, grid_knn()   (§3.1)
 core/pheromone.cpp                pheromone thưa: kNN phẳng + bảng băm + chỉ mục kNN ngược (CSR)
-core/ant.cpp                      một con kiến: luật chuyển, choose_best_next   (§4.8)
-core/colony.cpp                   cả đàn: dựng tour cho mọi kiến
+core/ant.cpp                      State, một con kiến (luật chuyển, choose_best_next §4.8), Colony
 core/two_opt.cpp                  2-opt kèm don't-look bits
 core/solver.cpp                   mỗi generation: 2-opt + pack từng kiến, cập nhật best, deposit, restart
 core/setup.cpp                    ACOinit(): kNN, tour NN khởi tạo, τ0, đàn kiến; termination_criterion()
-core/output.cpp                   tóm tắt cuối run, ghi .sol
+core/output.cpp                   báo cáo đo [fp]/[pack]/[stat], tóm tắt cuối run, ghi .sol
 extensions/polish/                station_ls.cpp (đánh bóng lộ trình theo trạm), polish_aco.cpp (--polish)
 reference/                        bản chậm, dễ đọc: pack_reference.cpp, best_next_scan.cpp, nn_tour_scan.cpp (chỉ tests dùng)
-diagnostics/                      profiler.cpp (pack_stats, phase_times, ScopedTimer), report.cpp (mọi thứ in ra để đo)
 tests/                            golden.sh (không đổi lời giải), check.sh + check_main.cpp (bản nhanh == bản định nghĩa)
 tools/                            gapcert_main.cpp (E12), polish_main.cpp (E3)
 ```
@@ -189,7 +184,7 @@ Sort nhanh hơn ×2.7–2.9. Trong 900 s trên pla33810, số generation tăng +
 
 ### 4.6 Instrumentation (cờ `-DSTAT_PROF` cũ, đã bỏ 12/12/2026)
 
-- Đo runtime theo từng khâu và hiệu quả của từng ant, không đổi lựa chọn hay luồng RNG. Phần thống kê từng ant đã xong việc và đã bỏ (tag `optv2-last-ifdef`); bộ đếm của pack và thời gian từng pha nay luôn bật (`diagnostics/`).
+- Đo runtime theo từng khâu và hiệu quả của từng ant, không đổi lựa chọn hay luồng RNG. Phần thống kê từng ant đã xong việc và đã bỏ (tag `optv2-last-ifdef`); bộ đếm của pack và thời gian từng pha nay luôn bật (`core/common.cpp`).
 - Kết luận chính (đợt 2, 7 372 ant):
   - với ant có t_all/T > 1.3, `pack()` chiếm 54 % thời gian pack;
   - khoảng một nửa số route đủ ngắn để lấy hết items;
@@ -206,7 +201,7 @@ Sort nhanh hơn ×2.7–2.9. Trong 900 s trên pla33810, số generation tăng +
   - tiêu chí chấp nhận: `t ≤ maxTime` và `W ≤ C`, đúng như `thop_check.py` (trước 2026-12-11 là `!(t − 1e-9 > maxTime)`).
 - **Nếu feasible:** trả plan lấy toàn bộ items và tiêu thụ đúng 3·ptries lần `ran01` như `greedy_pack`, nên luồng RNG không đổi.
 - **Nếu không feasible:** gọi `greedy_pack()` nguyên vẹn.
-- **Kiểm chứng:** `tests/check.sh` so mọi hit với `greedy_pack()` từ cùng seed (trước đây cờ `-DFP_VERIFY`: 298/298 hit khớp plan, profit, weight và Δt = 0; run 900 s cho cùng `.sol`). Tắt để so sánh: `--fastpath 0`.
+- **Kiểm chứng:** `tests/check.sh` so mọi hit với `greedy_pack()` từ cùng seed (trước đây cờ `-DFP_VERIFY`: 298/298 hit khớp plan, profit, weight và Δt = 0; run 900 s cho cùng `.sol`). (Công tắc `--fastpath 0` đã xóa 12/12.)
 
 ### 4.8 Đã xóa: RWT và fixed tour
 

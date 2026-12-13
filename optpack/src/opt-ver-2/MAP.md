@@ -40,14 +40,14 @@ Các số 1–6 trùng với chú thích trong vòng lặp ở `main.cpp`.
 | Đọc file bài toán, tính khoảng cách? | `core/instance.cpp` |
 | Con kiến chọn thành phố tiếp theo thế nào? | `core/ant.cpp` |
 | Chọn đồ thế nào? Bản dễ đọc | `reference/pack_reference.cpp` |
-| Chọn đồ thế nào? Bản chạy nhanh | `core/packing.cpp` (đọc theo 4 bước đánh số trong file; Fenwick và radix sort ở `core/data_structures.cpp`) |
+| Chọn đồ thế nào? Bản chạy nhanh | `core/packing.cpp` (gồm Fenwick và radix sort; giải thích ở `README.md` §3–§8) |
 | Pheromone lưu và cập nhật ra sao? | `core/pheromone.cpp` |
 | 2-opt ở đâu? | `core/two_opt.cpp` |
 | Mỗi vòng làm gì với từng con kiến, giữ lời giải tốt nhất ra sao? | `core/solver.cpp` |
 | Lời giải ban đầu, điều kiện dừng? | `core/setup.cpp` |
 | Ghi file kết quả? | `core/output.cpp` |
 | Polish lộ trình tốt nhất | `extensions/polish/` |
-| Đo thời gian, đếm số lần | `diagnostics/` (không ảnh hưởng kết quả) |
+| Đo thời gian, đếm số lần | `pack_stats`, `phase_times` (`core/common.cpp`), in ở `core/output.cpp`, dòng `[prof]` ở `core/solver.cpp` (không ảnh hưởng kết quả) |
 | Làm sao biết bản nhanh đúng? | `tests/check.sh` (so với `reference/`), `tests/golden.sh` (không đổi lời giải) |
 
 ## Từ điển

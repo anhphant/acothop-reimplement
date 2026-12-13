@@ -8,13 +8,13 @@ Gốc của bản này là `experiments-esaco-opt/src/esaco` (ACO++/ESACO), ghé
 
 | # | Tối ưu | File | Đổi lời giải? | Tác dụng chính |
 |---|---|---|---|---|
-| 1 | kNN bằng lưới | `core/instance.cpp` `grid_knn()` | không | thay việc sort O(n² log n) lúc khởi tạo |
+| 1 | kNN bằng lưới | `core/nextgrid.cpp` (`NextGrid::build`, `grid_knn()`) | không | thay việc sort O(n² log n) lúc khởi tạo |
 | 2 | Chỉ mục kNN ngược (CSR) | `core/pheromone.cpp` | không | bỏ được `nn_rank()` khi tra pheromone ngược |
 | 3 | `choose_best_next` bằng lưới + 128 láng giềng dự phòng | `core/nextgrid.cpp`, `core/pheromone.cpp` `best_next()`, `core/ant.cpp` | không | construction trên pla85900: 45–92 s → 0.07–0.12 s mỗi gen |
 | 4 | Điểm pack trong không gian log | `core/packing.cpp` | không (cùng thứ tự) | bỏ 3 lần `pow` cho mỗi vật phẩm |
 | 5 | Station theo vị trí tour + Fenwick | `core/packing.cpp` `greedy_pack()` | không | greedy trên pla85900: 58.8 s → 10.4 s |
-| 6 | `--prepack 0`: bỏ pack trước LS | `core/solver.cpp` | **có** | số lần pack giảm một nửa, ×1.75 generation |
-| 7 | Cận Σ d/s² + early reject | `core/packing.cpp` (`StationRoute`, phần `sds`; tắt bằng `--sds 0`) | không | số bước exact trên pla85900: 7.8·10⁹ → 7.5·10⁶; pack ×2 |
+| 6 | bỏ pack trước LS (tùy chọn `--prepack` đã xóa 12/12) | `core/solver.cpp` | **có** | số lần pack giảm một nửa, ×1.75 generation |
+| 7 | Cận Σ d/s² + early reject | `core/packing.cpp` (`StationRoute`, `tighten_with_sds`) | không | số bước exact trên pla85900: 7.8·10⁹ → 7.5·10⁶; pack ×2 |
 | 8 | Radix sort ổn định | `core/packing.cpp` `radix_sort_scores()` | không | sort ×2.7–2.9; +10 % đến +59 % generation |
 
 "Không đổi lời giải" nghĩa là đã kiểm tra rằng file `.sol` và quỹ đạo `best ...` giống hệt từng byte với bản trước, khi chạy cùng seed và cùng `--max-generations`. Bộ kiểm tra gồm dsj1000, pr107, pla7397 và pla33810 (bsc, unc, usw), mỗi instance 30 gen. Riêng tối ưu 7 được kiểm thêm 300 gen trên pla33810 bsc và pla85900 bsc.
@@ -46,9 +46,9 @@ Vì vậy, các tối ưu 7 và 8 nhắm thẳng vào hai phần này.
 
 ---
 
-## 1. kNN bằng lưới — `core/instance.cpp`
+## 1. kNN bằng lưới — `core/nextgrid.cpp`
 
-`grid_knn(k, out)` chia mặt phẳng thành lưới và tìm k láng giềng gần nhất theo các vành ô. Kết quả giống hệt việc sort toàn bộ khoảng cách, nhưng không cần O(n²). Hàm được gọi trong `ACOinit()` (`core/setup.cpp`). Hai thành phố đầu và cuối được xếp dummy node lên đầu danh sách láng giềng, với khoảng cách 0, giống ACO++.
+`NextGrid::build()` chia mặt phẳng thành lưới và tìm 128 láng giềng gần nhất của mỗi thành phố theo các vành ô, sắp theo (khoảng cách, id), với luật dừng chặt (§3.1 của walkthrough). Kết quả giống hệt việc sort toàn bộ khoảng cách, nhưng không cần O(n²). Danh sách này dùng cho cả ba việc: kNN của kiến (`build_knn()` trong `core/setup.cpp`), láng giềng của 2-opt (`core/two_opt.cpp`), và `grid_knn(k, out)` (k phần tử đầu, cho polish và `tools/`). Vì kNN của kiến chính là phần đầu danh sách này, `best_next` (khi tìm cung nền tốt nhất) bắt đầu quét từ sau phần đó (`knn_backup_prefix`), vì các phần tử ấy luôn đã bị đánh dấu. Hai thành phố đầu và cuối được xếp dummy node lên đầu danh sách láng giềng, với khoảng cách 0, giống ACO++.
 
 ## 2. Chỉ mục kNN ngược — `core/pheromone.cpp`
 
@@ -96,7 +96,7 @@ Tất cả nằm trong `struct StationRoute`:
 | `fen_count` + `kth_one()` | đếm station; tìm station thứ k → station trước/sau trong O(log L) (`locate()`) |
 | `refresh_times()` | tính lại thời gian từ station lỗi thời đầu tiên (`first_stale`), theo đúng thứ tự phép cộng cũ |
 
-Cây Fenwick và radix sort nằm riêng ở `core/data_structures.cpp`. Thêm hoặc gỡ một station chỉ tốn O(log L) (`link()`, `unlink()`, `commit()`). Phép tính số thực giữ nguyên thứ tự, nên `.sol` giống hệt trên 28 cấu hình.
+Cây Fenwick và radix sort nằm ở đầu `core/packing.cpp`. Thêm hoặc gỡ một station chỉ tốn O(log L) (`link()`, `unlink()`, `commit()`). Phép tính số thực giữ nguyên thứ tự, nên `.sol` giống hệt trên 28 cấu hình.
 
 ## 6. `--prepack 0` — `core/solver.cpp`
 
@@ -145,9 +145,9 @@ Kết quả:
 | pla85900 bsc (10 gen) | 7.8·10⁹ → 7.5·10⁶ | 24.2 → 10.7 s |
 | pla85900 bsc (300 gen) | | 602 → 304 s |
 
-Tắt bằng `--sds 0` (lời giải giống hệt; `tests/golden.sh` kiểm điều này mỗi lần chạy).
+Công tắc `--sds 0` đã xóa (12/12); bản cũ ở commit `0b31fe4`.
 
-## 8. Radix sort ổn định — `core/data_structures.cpp`, gọi từ `score_and_sort_items()`
+## 8. Radix sort ổn định — `core/packing.cpp` (`radix_sort_scores`), gọi từ `score_and_sort_items()`
 
 - `ItemScore::operator<` so `score`, rồi so `idx` khi bằng điểm, nên thứ tự là toàn phần và xác định.
 - `radix_sort_scores()`:
@@ -166,7 +166,7 @@ Mỗi run in, khi kết thúc (stdout): `[fp]` (lối tắt "lấy hết"), `[pa
 
 Mỗi generation đều in `[prof] it=... construction=...ms` và thống kê `best_next` (calls, backup_hit, ring, ...) vào stderr.
 
-Để kiểm chứng bit-identical, chạy `tests/golden.sh` (so dấu vân tay với một lần chạy trước, và tự kiểm `--sds 0` / `--fastpath 0` cho cùng lời giải). Để kiểm bản nhanh so với bản định nghĩa: `tests/check.sh`.
+Để kiểm chứng bit-identical, chạy `tests/golden.sh` (so dấu vân tay với một lần chạy trước). Để kiểm bản nhanh so với bản định nghĩa: `tests/check.sh`.
 
 ## Còn có thể làm
 

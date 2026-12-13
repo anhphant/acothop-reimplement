@@ -22,9 +22,9 @@
 // constraints sum w g x <= maxTime - C0 and sum w x <= capacity, so the LP max over 0 <= x <= 1 bounds
 // it, and by weak duality phi(lam, mu) = lam B + mu C + sum_j max(0, p_j - w_j (lam g_j + mu)) bounds it
 // for EVERY lam, mu >= 0 (the search for small phi only tightens it).
-#include <bits/stdc++.h>
 #include "../core/common.cpp"
 #include "../core/instance.cpp"
+#include "../core/nextgrid.cpp"
 
 #include "../core/packing.cpp"
 #include "../extensions/polish/station_ls.cpp"
@@ -61,7 +61,6 @@ static void write_sol(const sls::Route& R, const string& path) {
     fo << "]\n";
 }
 
-// kNN among a point subset (grid buckets, exact): out[u][0..k-1] for every u in pts
 static void subset_knn(const vector<int>& pts, int K, int (*out)[MAX_KN]) {
     double x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300;
     for (int u : pts) { x0 = min(x0, nodes[u].x); y0 = min(y0, nodes[u].y); x1 = max(x1, nodes[u].x); y1 = max(y1, nodes[u].y); }
@@ -84,7 +83,6 @@ static void subset_knn(const vector<int>& pts, int K, int (*out)[MAX_KN]) {
                         double dx = nodes[u].x - nodes[v].x, dy = nodes[u].y - nodes[v].y;
                         cand.push_back({dx * dx + dy * dy, v});
                     }
-            // ring r covers every point within distance r * min(cw, ch) of u
             double safe = r * min(cw, ch);
             if ((int)cand.size() >= Ke) {
                 nth_element(cand.begin(), cand.begin() + (Ke - 1), cand.end());
@@ -96,10 +94,8 @@ static void subset_knn(const vector<int>& pts, int K, int (*out)[MAX_KN]) {
     }
 }
 
-// ---------------- (A) certified packing upper bound on a fixed route ----------------
 struct PackUB { double ub, lam, mu; long nItemsOn; };
 static PackUB pack_ub(const sls::Route& R) {
-    // items at route nodes, with g_j = R.G[pos]
     vector<double> p, w, g;
     double C0 = R.T;
     for (int k = 0; k < (int)R.A.size(); ++k) {
@@ -132,7 +128,7 @@ static PackUB pack_ub(const sls::Route& R) {
         return best;
     };
     PackUB out{1e300, 0, 0, (long)N};
-    auto consider = [&](double mu) { double l; double f = inner(mu, l); if (f < out.ub) { out.ub = f; out.lam = l; out.mu = mu; } return f; };
+    auto consider = [&](double mu) { double l = 0; double f = inner(mu, l); if (f < out.ub) { out.ub = f; out.lam = l; out.mu = mu; } return f; };
     consider(0.0);                     // capacity slack: common for time-tight instances
     double a = 0, b = mmax;
     double c = b - gr * (b - a), d = a + gr * (b - a), fc = consider(c), fd = consider(d);
@@ -140,14 +136,10 @@ static PackUB pack_ub(const sls::Route& R) {
         if (fc < fd) { b = d; d = c; fd = fc; c = b - gr * (b - a); fc = consider(c); }
         else { a = c; c = d; fc = fd; d = a + gr * (b - a); fd = consider(d); }
     }
-    // the reported bound is phi at the final (lam, mu): recompute from scratch (valid for any lam, mu >= 0)
     out.ub = phi(out.lam, out.mu);
     return out;
 }
 
-// ---------------- (B) Held-Karp lower bound on a 0 -> dest Hamiltonian path ----------------
-// Cycle on V' + {z}, z joined only to 0 and dest at cost 0. With penalties pi (pi_z = 0):
-//   L_path >= MST_{d + pi_i + pi_j}(V') + pi_0 + pi_dest - 2 sum_{V'} pi.
 struct DSU { vector<int> p; DSU(int n) : p(n) { iota(p.begin(), p.end(), 0); } int f(int x) { while (p[x] != x) x = p[x] = p[p[x]]; return x; } bool u(int a, int b) { a = f(a); b = f(b); if (a == b) return false; p[a] = b; return true; } };
 
 struct HK { double lb_dense, lb_sparse_best, mst0_dense; int iters, sparse_forest; double secs_dense; };
@@ -155,14 +147,12 @@ static HK held_karp(const vector<int>& V, int s, int t, long long ub_len, int K,
     const int n = (int)V.size();
     vector<int> idx(nCities + 1, -1);
     for (int i = 0; i < n; ++i) idx[V[i]] = i;
-    // sparse candidate edges from the subset kNN (knn_st already filled for V)
     vector<array<int, 3>> E;   // (i, j, d)
     for (int i = 0; i < n; ++i) for (int c = 0; c < K; ++c) { int v = knn_st[V[i]][c]; int j = idx[v]; if (j < 0 || j == i) continue; if (i < j) E.push_back({i, j, distance(V[i], V[j])}); else E.push_back({j, i, distance(V[i], V[j])}); }
     const int si = idx[s], ti = idx[t];
-    // exact dense Prim (O(n^2)), costs d + pi_i + pi_j; optionally returns the tree edges
     double t0 = now_s();
     vector<double> X(n), Y(n); for (int i = 0; i < n; ++i) { X[i] = nodes[V[i]].x; Y[i] = nodes[V[i]].y; }
-    const bool ceil2d = (edgeWeightType.find("CEIL_2D") != string::npos);
+    const bool ceil2d = true;   // readData accepts CEIL_2D only
     auto prim = [&](const vector<double>& P, vector<array<int, 3>>* edges) {
         vector<double> key(n, 1e300); vector<int> par(n, -1); vector<char> in(n, 0); double w = 0;
         int cur = 0; key[0] = 0;
@@ -186,7 +176,6 @@ static HK held_karp(const vector<int>& V, int s, int t, long long ub_len, int K,
         return w + P[si] + P[ti] - 2 * sumpi;
     };
     HK h{}; h.lb_sparse_best = -1e300; h.sparse_forest = 0;
-    // the exact Euclidean MST joins the candidate set: the sparse graph is connected
     h.mst0_dense = prim(vector<double>(n, 0.0), &E);
     h.secs_dense = now_s() - t0;
     sort(E.begin(), E.end()); E.erase(unique(E.begin(), E.end()), E.end());
@@ -195,9 +184,6 @@ static HK held_karp(const vector<int>& V, int s, int t, long long ub_len, int K,
     vector<pair<double, int>> order;
     h.lb_dense = h.mst0_dense;                 // pi = 0 is a valid penalty vector
     h.iters = 0;
-    // `rounds` rounds of sparse ascent; after each, one exact dense Prim at the round's best penalties:
-    // its value is a certified bound (keep the max) and its tree edges join the candidate set, so the
-    // next round's sparse MST cannot profit from edges it does not see (column generation).
     double alpha = 2.0;
     const int per = max(1, iters / max(1, rounds));
     for (int round = 0; round < rounds; ++round) {
@@ -279,13 +265,11 @@ int main(int argc, char** argv) {
     const int feas0 = (R0.T <= maxTime && R0.W <= capacity);
     fprintf(stderr, "[gap] read: P=%lld T=%.1f/%.1f W=%lld/%ld stations=%d L=%lld feas=%d (%.1fs)\n", P0, T0, maxTime, R0.W, capacity, m0, L0, feas0, now_s());
 
-    // (A) packing
     double tA = now_s();
     PackUB ub = pack_ub(R0);
     fprintf(stderr, "[gap] A pack UB=%.0f (+%.3f%%) lam=%.3g mu=%.3g items_on_route=%ld (%.1fs)\n", ub.ub, 100 * (ub.ub / P0 - 1), ub.lam, ub.mu, ub.nItemsOn, now_s() - tA);
     sls::RefillStats rf;
     sls::Route Ra = R0; sls::refill_items(Ra, rf); const long long P_refill = Ra.P;
-    // fresh pack_items() on R0's node sequence (order kept), then refill_items
     static Packing pk;
     pk = pack_items(R0.A.data(), (int)R0.A.size());
     sls::Route Rb = R0;
@@ -300,7 +284,6 @@ int main(int argc, char** argv) {
     const long long P_packbest = max(P_refill, P_repack);
     fprintf(stderr, "[gap] A constructive: refill=%lld repack_raw=%lld (feas %d) repack+refill=%lld (%.1fs)\n", P_refill, P_pack_raw, pack_feas, P_repack, now_s());
 
-    // (B) order: station kNN, HK bound, route LS
     subset_knn(R0.A, K, knn_st);
     double tB = now_s();
     HK hk = held_karp(R0.A, 0, dest, L0, min(K, 10), hk_iters, hk_rounds);
@@ -312,14 +295,12 @@ int main(int argc, char** argv) {
     const double T1 = R1.T; const long long L1 = route_len(R1.A);
     fprintf(stderr, "[gap] B LS: T %.1f -> %.1f, L %lld -> %lld (oropt=%lld 2opt=%lld, %.1fs)\n", T0, T1, L0, L1, ls.oropt, ls.twoopt, now_s() - tC);
 
-    // (C) profit after reordering
     sls::Route Ro = R1; sls::RefillStats rf2; sls::refill_items(Ro, rf2); const long long P_order = Ro.P;
     write_sol(Ro, pre + "_order.sol");
     sls::Route Ros = Ro; sls::refill_cities(Ros, knn_all, K, rf2); sls::refill_items(Ros, rf2); const long long P_order_subset = Ros.P;
     sls::Route Rs = Ra; sls::RefillStats rf3; sls::refill_cities(Rs, knn_all, K, rf3); sls::refill_items(Rs, rf3); const long long P_subset = Rs.P;
     fprintf(stderr, "[gap] C: order=%lld order+subset=%lld subset_only=%lld (%.1fs)\n", P_order, P_order_subset, P_subset, now_s());
 
-    // (D) giant path G restricted to the route's nodes
     long long L_G = -1, L_Gfull = -1; double secs_G = 0;
     if (giant) {
         double tD = now_s();

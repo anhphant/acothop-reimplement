@@ -1,30 +1,17 @@
-// LÀM GÌ:   kiểm chứng "bản nhanh == bản định nghĩa" (conventional.md R6) trên các lộ trình do chính
-//           solver sinh ra. Thay cho các cờ -D*_VERIFY cũ; lõi không còn dòng nào về kiểm tra.
-//             pack      pack_items()              == reference/pack_reference.cpp (plan, profit, weight, RNG)
-//                       và kế hoạch khả thi theo một phép tính thời gian độc lập
-//             fastpath  take_everything()         == greedy_pack() trên mọi tour mà lấy hết vẫn khả thi
-//             sds       greedy_pack() có cận Σd/s² == không có cận (--sds 0)
-//             best_next Pheromone::best_next()    == reference/best_next_scan.cpp, trên các tiền tố tour kiến
-//             pheromone đọc nhanh read_dir()      == tra cứu thẳng (nn_rank hai chiều + map)
-//             nn_tour   nearest_neighbor_tour()   == reference/nn_tour_scan.cpp
-//             station   station LS: Wb/legT/T/pos cập nhật dần == tính lại từ đầu, sau mỗi bước được nhận;
-//                       route_ls không thêm/bớt trạm; refill giữ khả thi và đúng tổng P, W
-// DÙNG:     tests/check.sh (build + chạy trên vài instance). Trực tiếp:
-//             check <instance> [--gens N] [--pack-checks N] [--prefixes N] [--seed S] [--localsearch 0|1]
-//           Lệch ở bất kỳ mục nào: in chi tiết, thoát mã 1. Hết: in "[check] ... 0 mismatches", thoát 0.
-// GỌI TỪ:   tests/check.sh. Unity build như main.cpp (cùng danh sách module, khác hàm main).
-#include <bits/stdc++.h>
+// Fast code == definition, on routes the solver itself produces (tests/check.sh); exit 1 on the first mismatch.
+//   pack: pack_items == reference/pack_reference (+ feasibility); fastpath: take_everything == greedy_pack;
+//   best_next == reference/best_next_scan; pheromone read_dir == plain lookup; NN tour == reference/nn_tour_scan;
+//   station LS: incremental Wb/legT/T/pos == rebuild after each step, refill keeps P, W and feasibility;
+//   nextGrid.backup == full (d, id) scan; the backup prefix skipped by best_next lies in kNN.
+// usage: check <instance> [--gens N] [--pack-checks N] [--prefixes N] [--seed S] [--localsearch 0|1] [--nnants K]
 #include "../core/common.cpp"
 #include "../core/config.cpp"
 #include "../core/instance.cpp"
 #include "../core/packing.cpp"
-#include "../core/route.cpp"
 #include "../core/nextgrid.cpp"
 #include "../core/pheromone.cpp"
 #include "../core/ant.cpp"
-#include "../core/colony.cpp"
 #include "../core/two_opt.cpp"
-#include "../diagnostics/report.cpp"
 #include "../core/solver.cpp"
 #include "../core/setup.cpp"
 #include "../extensions/polish/polish_aco.cpp"
@@ -43,9 +30,6 @@ static mt19937_64 g_rng(12345);          // chọn mẫu; không đụng tới s
     exit(1);
 }
 
-// ---- pack ------------------------------------------------------------------------------------
-
-// Đánh giá độc lập một kế hoạch: tổng W, P từ picked[], thời gian theo mô hình trạm (như thop_check.py).
 static double plan_time(const int* tour, int L, const bool* picked, long long& W, long long& P) {
     static long long w_city[MAX_CITIES];
     for (int i = 0; i < L; ++i) w_city[tour[i]] = 0;
@@ -81,12 +65,10 @@ static void check_feasible(const int* tour, int L, const Packing& p, const strin
     long long W, P;
     const double t = plan_time(tour, L, p.picked, W, P);
     if (W != p.totalWeight || P != p.totalProfit) mismatch(at + ": totals differ from picked[]");
-    // the empty plan is the solver's answer even when 0 -> destination alone is too slow (some edge instances)
     if (W > 0 && (W > capacity || t > maxTime))
         mismatch(at + ": plan infeasible W=" + to_string(W) + " t=" + to_string(t) + " maxTime=" + to_string(maxTime));
 }
 
-// pack_items() so với bản định nghĩa; cùng trạng thái RNG vào, phải cùng trạng thái ra.
 static void check_pack(const int* tour, int L, const string& at) {
     static Packing got, ref;
     const long seed_in = seed;
@@ -101,35 +83,22 @@ static void check_pack(const int* tour, int L, const string& at) {
     g_count["pack"]++;
 }
 
-// Lối tắt "lấy hết" so với greedy_pack; và greedy_pack có / không có cận Σd/s².
-static void check_fastpath_and_sds(const int* tour, int L, const string& at) {
+static void check_fastpath(const int* tour, int L, const string& at) {   // take_everything == greedy_pack
     static Packing a, b;
+    long long W, P;
+    if (fits_if_take_everything(tour, L, W, P) != 0) return;
     const long seed_in = seed;
     a = greedy_pack(tour, L);
     const long seed_greedy = seed;
-    long long W, P; double t_all;
-    if (fits_if_take_everything(tour, L, W, P, t_all) == 0) {
-        seed = seed_in;
-        b = take_everything(tour, L, W, P);
-        if (seed != seed_greedy) mismatch(at + ": fastpath: RNG state differs from greedy_pack");
-        if (!same_plan(a, b)) mismatch(at + ": fastpath: plan differs from greedy_pack");
-        long long W2, P2;
-        const double t = plan_time(tour, L, b.picked, W2, P2);
-        if (W2 != W || P2 != P || fabs(t - t_all) > 1e-9 * maxTime) mismatch(at + ": fastpath: W/P/t of the check");
-        g_count["fastpath"]++;
-    }
     seed = seed_in;
-    packParams.sds = false;
-    b = greedy_pack(tour, L);
-    packParams.sds = true;
-    if (seed != seed_greedy) mismatch(at + ": sds: RNG state differs");
-    if (!same_plan(a, b)) mismatch(at + ": sds: plan with the bound differs from the plan without it");
-    g_count["sds"]++;
+    b = take_everything(tour, L, W, P);
+    if (seed != seed_greedy) mismatch(at + ": fastpath: RNG state differs from greedy_pack");
+    if (!same_plan(a, b)) mismatch(at + ": fastpath: plan differs from greedy_pack");
+    long long W2, P2;
+    if (plan_time(tour, L, b.picked, W2, P2) > maxTime || W2 != W || P2 != P) mismatch(at + ": fastpath: W/P/t of the check");
+    g_count["fastpath"]++;
 }
 
-// ---- best_next ---------------------------------------------------------------------------------
-
-// Tiền tố k của tour kiến: visited = k thành phố đầu (+ nút giả), current = tour[k−1].
 static void check_best_next(const int* tour, int L, int n_prefix, const string& at) {
     static bool visited[MAX_CITIES];
     for (int c = 0; c <= nCities; ++c) visited[c] = false;
@@ -154,11 +123,8 @@ static void check_best_next(const int* tour, int L, int n_prefix, const string& 
     }
 }
 
-// ---- pheromone ---------------------------------------------------------------------------------
-
 struct PheromoneCheck {
     using Store = decltype(Pheromone);
-    // tra cứu thẳng: cung kNN theo chiều i→j, rồi chiều j→i, rồi map
     static float read_dir_plain(const Store& S, int i, int j) {
         int k = S.nn_rank(i, j);
         if (k >= 0) return S.phe_nn[i][k];
@@ -186,8 +152,6 @@ struct PheromoneCheck {
     }
 };
 
-// ---- nn tour -----------------------------------------------------------------------------------
-
 static void check_nn_tour() {
     static State a, b;
     nearest_neighbor_tour(a);
@@ -197,9 +161,44 @@ static void check_nn_tour() {
     g_count["nn_tour"]++;
 }
 
-// ---- station LS (extensions/polish) ------------------------------------------------------------
+// best_next starts nextGrid.nearest at knn_backup_prefix[i]: those backup entries must all be kNN slots of i
+// (consider() marks every kNN slot before the call), else a valid city could be skipped.
+static void check_knn_prefix() {
+    for (int i = 0; i < nCities; ++i) {
+        const int p = knn_backup_prefix[i];
+        if (p < 0 || p > nextGrid.K) mismatch("knn_prefix: out of range at city " + to_string(i));
+        for (int t = 0; t < p; ++t) {
+            const int c = nextGrid.backup[(size_t)i * nextGrid.K + t];
+            if (find(knn[i], knn[i] + NN_ANTS, c) == knn[i] + NN_ANTS)
+                mismatch("knn_prefix: backup[" + to_string(i) + "][" + to_string(t) + "] is not a kNN slot");
+        }
+        g_count["knn_prefix"]++;
+    }
+}
 
-// Sau mỗi bước route_ls được nhận: so giá trị cập nhật dần với giá trị tính lại từ đầu.
+// nextGrid.backup[i] (source of the ants' kNN, 2-opt and polish neighbours) == the K nearest other cities by
+// (d, id), from a full O(n) scan. Every city when n <= 8000, else 300 random ones + the first and last 50.
+static void check_backup_list() {
+    const int n = (int)nCities, K = nextGrid.K;
+    vector<int> who;
+    if (n <= 8000) for (int i = 0; i < n; ++i) who.push_back(i);
+    else {
+        for (int i = 0; i < 50; ++i) who.push_back(i), who.push_back(n - 1 - i);
+        for (int r = 0; r < 300; ++r) who.push_back((int)(g_rng() % n));
+    }
+    vector<pair<int, int>> all;
+    for (int i : who) {
+        all.clear();
+        for (int j = 0; j < n; ++j) if (j != i) all.push_back({distance(i, j), j});
+        partial_sort(all.begin(), all.begin() + K, all.end());
+        for (int t = 0; t < K; ++t)
+            if (nextGrid.backup[(size_t)i * K + t] != all[t].second)
+                mismatch("backup: city " + to_string(i) + " rank " + to_string(t) + " grid=" +
+                         to_string(nextGrid.backup[(size_t)i * K + t]) + " scan=" + to_string(all[t].second));
+        g_count["backup_rows"]++;
+    }
+}
+
 static void station_step(const sls::Route& R) {
     const int n = (int)R.A.size();
     long long w = R.wst[R.A[0]];
@@ -217,7 +216,6 @@ static void station_step(const sls::Route& R) {
     g_count["station_step"]++;
 }
 
-// Route hợp lệ: picked[] khớp wst/pst, P và W đúng, khả thi với biên SAFETY.
 static void check_route(const sls::Route& R, const char* phase) {
     vector<long long> w(nCities + 1, 0), p(nCities + 1, 0);
     for (long j = 0; j < nItems; ++j)
@@ -245,6 +243,14 @@ static void check_station_ls(const State& best) {
     for (int round = 0; round < 3; ++round) {
         vector<int> perm0(R.A.begin(), R.A.end());
         sort(perm0.begin(), perm0.end());
+        {   // S2 filter: same route as the exact sweep (station_step is not run here: Fenwick sums are internal)
+            sls::Route Rf = R; sls::LSStats lsf;
+            sls::ls_filter = true; sls::route_ls(Rf, g_pknn, K, L, lsf, 60.0); sls::ls_filter = false;   // the rest: exact
+            sls::Route Re = R; sls::LSStats lse;
+            sls::route_ls(Re, g_pknn, K, L, lse, 60.0);
+            if (Rf.A != Re.A || lsf.oropt != lse.oropt || lsf.twoopt != lse.twoopt) mismatch("station: S2 filter changed route_ls");
+            g_count["ls_filtered"] += lsf.filtered; g_count["ls_evals_exact"] += lse.evals; g_count["ls_evals_filter"] += lsf.evals;
+        }
         sls::route_ls(R, g_pknn, K, L, ls, 60.0, station_step);
         vector<int> perm1(R.A.begin(), R.A.end());
         sort(perm1.begin(), perm1.end());
@@ -254,16 +260,24 @@ static void check_station_ls(const State& best) {
         check_route(R, "refill_items");
         sls::refill_cities(R, g_pknn, K, rf);
         check_route(R, "refill_cities");
+        sls::SwapStats sw;
+        long long P_before = R.P;
+        sls::swap_items(R, sw, 500);
+        check_route(R, "swap_items");
+        if (R.P < P_before) mismatch("station swap_items: profit decreased");
+        P_before = R.P;
+        sls::drop_stations(R, g_pknn, K, sw, 5);
+        check_route(R, "drop_stations");
+        if (R.P < P_before) mismatch("station drop_stations: profit decreased");
+        g_count["swap_accepted"] += sw.swaps; g_count["drop_accepted"] += sw.drops;
     }
     g_count["station_runs"]++;
 }
 
-// ---- driver ------------------------------------------------------------------------------------
-
 int main(int argc, char* argv[]) {
-    if (argc < 2) { fprintf(stderr, "usage: check <instance> [--gens N] [--pack-checks N] [--prefixes N] [--seed S] [--localsearch 0|1]\n"); return 2; }
+    if (argc < 2) { fprintf(stderr, "usage: check <instance> [--gens N] [--pack-checks N] [--prefixes N] [--seed S] [--localsearch 0|1] [--nnants K]\n"); return 2; }
     int gens = 20, pack_checks = 1000000, prefixes = 64;
-    string seed_s = "1", ls = "1";
+    string seed_s = "1", ls = "1", nnants = "20";
     for (int i = 2; i + 1 < argc; i += 2) {
         const string a = argv[i], v = argv[i + 1];
         if (a == "--gens") gens = stoi(v);
@@ -271,10 +285,12 @@ int main(int argc, char* argv[]) {
         else if (a == "--prefixes") prefixes = stoi(v);
         else if (a == "--seed") seed_s = v;
         else if (a == "--localsearch") ls = v;
+        else if (a == "--nnants") nnants = v;
         else { fprintf(stderr, "unknown option %s\n", a.c_str()); return 2; }
     }
     vector<string> args = {"check", "--inputfile", argv[1], "--ants", "10", "--beta", "2", "--rho", "0.5",
-                           "--seed", seed_s, "--localsearch", ls, "--time", "100000", "--polish", "0"};
+                           "--seed", seed_s, "--localsearch", ls, "--time", "100000", "--polish", "0",
+                           "--nnants", nnants};
     vector<char*> av;
     for (auto& s : args) av.push_back(s.data());
     if (!parse_arguments((int)av.size(), av.data()) || !readData(params.inputfile)) return 2;
@@ -282,8 +298,9 @@ int main(int argc, char* argv[]) {
     packInit();
     ACOinit();
     Pheromone.compute_heuristic();
-    Pheromone.compute_total_information();
     check_nn_tour();
+    check_knn_prefix();
+    check_backup_list();
 
     int packs_left = pack_checks;
     for (int gen = 1; gen <= gens; ++gen) {
@@ -297,7 +314,7 @@ int main(int argc, char* argv[]) {
             const State& s = Colony.ants[a].state;
             if (s.sequenceSize < 2) continue;
             if (packs_left > 0) { --packs_left; check_pack(s.sequence, s.sequenceSize, where("", gen, a)); }
-            check_fastpath_and_sds(s.sequence, s.sequenceSize, where("", gen, a));
+            check_fastpath(s.sequence, s.sequenceSize, where("", gen, a));
         }
         solver.update_pheromone(gen);
         PheromoneCheck::sample(gen);

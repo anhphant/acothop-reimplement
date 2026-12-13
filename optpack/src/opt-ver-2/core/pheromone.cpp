@@ -1,374 +1,164 @@
-// LÀM GÌ:   lưu pheromone (điểm "đoạn đường này từng tốt") cho mỗi cung, bay hơi, rải thêm, giới hạn
-//           MMAS (trail_min / trail_max), và tìm thành phố tốt nhất chưa đi (best_next).
-//           Chỉ cung trong danh sách kNN được lưu dạng mảng phẳng; các cung khác có chung giá trị "base"
-//           (và vài cung đặc biệt trong một map). Kết quả giống hệt ma trận n x n của bản gốc.
-// ĐẦU VÀO:  knn[], params (alpha, beta, rho).
-// GỌI TỪ:   core/ant.cpp (đọc), core/solver.cpp (rải, giới hạn, restart), main.cpp (bay hơi).
-// TÀI LIỆU: README.md §1–§2; bản tham chiếu của best_next: reference/best_next_scan.cpp (so bằng tests/check.sh).
+// Sparse pheromone, bit-identical to the old n×n matrix: kNN arcs in flat arrays (+ the reverse direction of
+// a kNN slot in rev_phe), the few other deposited arcs in a hash map, all remaining arcs share "base".
+int knn[MAX_CITIES][MAX_KN];   // knn[i][0..NN_ANTS-1] (core/setup.cpp build_knn)
+int NN_ANTS = 0;
+int knn_backup_prefix[MAX_CITIES];   // nextGrid.backup[i][0..p-1] all lie in knn[i]: best_next skips them (ACOinit)
+double nn_heur[MAX_CITIES][MAX_KN];
 
-#include <bits/stdc++.h>
-using namespace std;
-
-// Heuristic is computed on the fly (no O(n^2) matrix): distance only,
-// eta_ij = (1 / (round(d_ij) + eps1))^alpha2. The old item-based city factor
-// (alpha3/alpha4) was removed; with alpha3 = alpha4 = 0 it was exactly 1.0,
-// so results are bit-identical.
-double nn_heur[MAX_CITIES][MAX_KN];   // precomputed heuristic_ij(i, knn[i][k])
-
-double heuristic_ij(int i, int j) {
-    if (i == j) return 0.0;
-    long int rounded_d = (long int)(distance(i, j) + 0.5);
-    return pow(1.0 / ((double)rounded_d + params.eps1), params.alpha2);
-}
+double heuristic_ij(int i, int j) { return i == j ? 0.0 : pow(1.0 / ((double)distance(i, j) + params.eps1), params.alpha2); }
 
 class Pheromone {
-private:
-    // Flat kNN store: n x NN_ANTS (n x 20, ~5 MB). phe_nn[i][k] is the
-    // pheromone of arc (i, knn[i][k]); total_nn[i][k] is the transition value
-    // phe^alpha1 * heuristic already folded, so the construction hot path is a
-    // single array read (no hash, no pow, no sqrt).
-    // The map is only used for the few deposited arcs that lie outside every
-    // kNN list (best_next fallback, dummy arcs). Arcs with at least one kNN direction never
-    // enter the map; their reverse direction mirrors the kNN slot.
-    float base = 10000000.0f;
-    double trail_0 = 10000000.0;   // initial pheromone level
-    double trail_max = 10000000.0; // current MMAS upper trail limit
-    double trail_min = 10000000.0; // current MMAS lower trail limit
-    int n = 0;
+    float base = 1e7f;
+    double trail_max = 1e7, trail_min = 1e7;
+    int n = 0, stamp = 0;
+    float phe_nn[MAX_CITIES][MAX_KN], rev_phe[MAX_CITIES][MAX_KN];
+    double total_nn[MAX_CITIES][MAX_KN];                 // phe^alpha1 * heuristic of each kNN slot
+    unordered_map<long long, pair<float, float>> nn;     // non-kNN pairs {min,max}: ([min][max], [max][min])
+    int rev_start[MAX_CITIES + 1], rev_src[MAX_CITIES * MAX_KN];   // CSR: sources j with t in knn[j]
+    unsigned char rev_k[MAX_CITIES * MAX_KN];            // ... and the first rank of t in knn[j]
+    int map_cnt[MAX_CITIES + 1], mark[MAX_CITIES + 1];
+    vector<int> map_adj[MAX_CITIES + 1];                 // partners of the map pairs of i
 
-    float phe_nn[MAX_CITIES][MAX_KN];
-    double total_nn[MAX_CITIES][MAX_KN];
-    // Reverse-direction mirror for a kNN slot whose reverse arc is not itself
-    // in a kNN list. The old symmetric matrix kept this stale value until the
-    // nn-list symmetrization; keeping it flat preserves that behaviour without
-    // putting kNN arcs back into the hash map.
-    float rev_phe[MAX_CITIES][MAX_KN];
-    unordered_map<long long, pair<float, float>> nn;   // non-kNN arcs only
-
-    static long long key(int i, int j) {
-        return (i >= j) ? (long long)i * MAX_CITIES + j
-                        : (long long)j * MAX_CITIES + i;
-    }
-
-    // Directed entry [i][j] of a pair in the overlay (key stores (min,max),
-    // entry.first == [min][max], entry.second == [max][min]).
-    static inline float& dir(int i, int j, pair<float, float>& e) {
-        return (i < j) ? e.first : e.second;
-    }
-    static inline float dir(int i, int j, const pair<float, float>& e) {
-        return (i < j) ? e.first : e.second;
-    }
-
-    // Rank k of j in knn[i], or -1 when (i,j) is not a kNN arc.
+    static long long key(int i, int j) { return i >= j ? (long long)i * MAX_CITIES + j : (long long)j * MAX_CITIES + i; }
+    static float& dir(int i, int j, pair<float, float>& e) { return i < j ? e.first : e.second; }
+    static float dir(int i, int j, const pair<float, float>& e) { return i < j ? e.first : e.second; }
     int nn_rank(int i, int j) const {
         if (i < 0 || i >= n || j < 0 || j >= n) return -1;
-        for (int k = 0; k < NN_ANTS; ++k)
-            if (knn[i][k] == j) return k;
+        for (int k = 0; k < NN_ANTS; ++k) if (knn[i][k] == j) return k;
         return -1;
     }
-
-    // Reverse kNN index (CSR, built once in init): for target t, the sources
-    // j with t in knn[j], each with the FIRST rank k of t in knn[j].
-    // rev_rank(t, j) == nn_rank(j, t), but scans t's own (hot) row instead of
-    // reading knn[j] (one cache miss per j in the O(n) full scan).
-    int rev_start[MAX_CITIES + 1];
-    int rev_src[MAX_CITIES * MAX_KN];
-    unsigned char rev_k[MAX_CITIES * MAX_KN];
-
-    void build_reverse_index() {
-        static int cnt[MAX_CITIES + 1];
-        for (int t = 0; t <= n; ++t) cnt[t] = 0;
-        auto first_rank = [&](int j, int k) {   // is knn[j][k] its first occurrence?
-            for (int q = 0; q < k; ++q) if (knn[j][q] == knn[j][k]) return false;
-            return true;
-        };
-        for (int j = 0; j < n; ++j)
-            for (int k = 0; k < NN_ANTS; ++k) {
-                int t = knn[j][k];
-                if (t >= 0 && t < n && first_rank(j, k)) cnt[t + 1]++;
-            }
-        rev_start[0] = 0;
-        for (int t = 0; t < n; ++t) rev_start[t + 1] = rev_start[t] + cnt[t + 1];
-        for (int t = 0; t < n; ++t) cnt[t] = rev_start[t];
-        for (int j = 0; j < n; ++j)
-            for (int k = 0; k < NN_ANTS; ++k) {
-                int t = knn[j][k];
-                if (t >= 0 && t < n && first_rank(j, k)) {
-                    rev_src[cnt[t]] = j;
-                    rev_k[cnt[t]] = (unsigned char)k;
-                    cnt[t]++;
-                }
-            }
-    }
-
-    // Rank k of t in knn[j] (== nn_rank(j, t)), or -1.
-    inline int rev_rank(int t, int j) const {
+    int rev_rank(int t, int j) const {   // == nn_rank(j, t)
         if (t < 0 || t >= n || j < 0 || j >= n) return -1;
-        for (int p = rev_start[t]; p < rev_start[t + 1]; ++p)
-            if (rev_src[p] == j) return rev_k[p];
+        for (int p = rev_start[t]; p < rev_start[t + 1]; ++p) if (rev_src[p] == j) return rev_k[p];
         return -1;
     }
-
-    // map_cnt[i] = number of map pairs {i,*}. The map only grows (set_arc) and
-    // is cleared as a whole (init / reset_pheromone), so a zero count proves
-    // that no pair {i,j} is stored and nn.find can be skipped.
-    int map_cnt[MAX_CITIES + 1];
-    // map_adj[i] = partners j of the map pairs {i,j} (same lifetime as map_cnt).
-    // Map pairs never have a kNN slot in either direction (set_arc), so they
-    // are disjoint from knn[i] and from the reverse-kNN sources of i.
-    vector<int> map_adj[MAX_CITIES + 1];
+    void build_reverse_index() {
+        vector<int> cnt(n + 1, 0);
+        auto each = [&](auto&& f) {   // f(j, k, t) for the first occurrence k of each t in knn[j]
+            for (int j = 0; j < n; ++j)
+                for (int k = 0; k < NN_ANTS; ++k) {
+                    const int t = knn[j][k];
+                    if (t >= 0 && t < n && find(knn[j], knn[j] + k, t) == knn[j] + k) f(j, k, t);
+                }
+        };
+        each([&](int, int, int t) { cnt[t + 1]++; });
+        partial_sum(cnt.begin(), cnt.end(), rev_start);
+        copy(rev_start, rev_start + n, cnt.begin());
+        each([&](int j, int k, int t) { rev_src[cnt[t]] = j; rev_k[cnt[t]++] = (unsigned char)k; });
+    }
     void clear_map() {
         nn.clear();
-        for (int i = 0; i <= n; ++i) {
-            map_cnt[i] = 0;
-            map_adj[i].clear();
-        }
+        for (int i = 0; i <= n; ++i) map_cnt[i] = 0, map_adj[i].clear();
     }
-
-    // Stamp array for best_next: mark[j] == stamp <=> j is a special arc of i.
-    int mark[MAX_CITIES + 1];
-    int stamp = 0;
-
-    // Single write point: keep phe_nn and its cached transition value in sync.
-    inline void set_phe(int i, int k, float v) {
+    void set_phe(int i, int k, float v) {
         phe_nn[i][k] = v;
-        double p = (double)v;
-        if (params.alpha1 != 1.0) p = pow(p, params.alpha1);
-        total_nn[i][k] = p * nn_heur[i][k];
+        total_nn[i][k] = (params.alpha1 != 1.0 ? pow((double)v, params.alpha1) : (double)v) * nn_heur[i][k];
     }
-
-    void rebuild_total_nn() {
-        for (int i = 0; i < n; ++i)
-            for (int k = 0; k < NN_ANTS; ++k)
-                set_phe(i, k, phe_nn[i][k]);
-    }
-
-    // Write both directions of pair {i,j}. kNN slots take precedence; the map
-    // is touched only when neither direction has a kNN slot.
-    void set_arc(int i, int j, float v) {
-        int ki = nn_rank(i, j);
-        int kj = rev_rank(i, j);   // == nn_rank(j, i)
-        if (ki >= 0) { set_phe(i, ki, v); rev_phe[i][ki] = v; }
-        if (kj >= 0) { set_phe(j, kj, v); rev_phe[j][kj] = v; }
-        if (ki < 0 && kj < 0) {
-            auto it = nn.find(key(i, j));
-            if (it != nn.end()) it->second.first = it->second.second = v;
-            else {
-                nn.emplace(key(i, j), make_pair(v, v));
-                map_cnt[i]++;
-                map_adj[i].push_back(j);
-                if (j != i) { map_cnt[j]++; map_adj[j].push_back(i); }
-            }
+    void set_arc(int i, int j, float v) {   // both directions; the map only when neither has a kNN slot
+        const int ki = nn_rank(i, j), kj = rev_rank(i, j);
+        if (ki >= 0) set_phe(i, ki, v), rev_phe[i][ki] = v;
+        if (kj >= 0) set_phe(j, kj, v), rev_phe[j][kj] = v;
+        if (ki >= 0 || kj >= 0) return;
+        auto [it, added] = nn.emplace(key(i, j), make_pair(v, v));
+        if (!added) it->second = {v, v};
+        else {
+            map_cnt[i]++; map_adj[i].push_back(j);
+            if (j != i) map_cnt[j]++, map_adj[j].push_back(i);
         }
     }
-
-    // Directed value as in the old full matrix, served from the flat kNN store when
-    // possible; the map is consulted only for non-kNN pairs.
-    // rev_rank replaces nn_rank(j, i) and the map is skipped when no pair {i,*} is stored;
-    // tests/check_main.cpp compares this with the plain lookup (PheromoneCheck::read_dir_plain).
+  public:
     float read_dir(int i, int j) const {
         int k = nn_rank(i, j);
         if (k >= 0) return phe_nn[i][k];
-        k = rev_rank(i, j);        // == nn_rank(j, i)
-        if (k >= 0) return rev_phe[j][k];
-        if (i < 0 || i >= n || map_cnt[i] == 0) return base;   // no pair {i,*} stored
+        if ((k = rev_rank(i, j)) >= 0) return rev_phe[j][k];
+        if (i < 0 || i >= n || map_cnt[i] == 0) return base;
         auto it = nn.find(key(i, j));
-        if (it != nn.end()) return dir(i, j, it->second);
-        return base;
+        return it != nn.end() ? dir(i, j, it->second) : base;
     }
-    friend struct PheromoneCheck;   // tests/check_main.cpp reads the private store
+  private:
+    template <class F> void each_slot(F&& f) { for (int i = 0; i < n; ++i) for (int k = 0; k < NN_ANTS; ++k) f(i, k); }
+    friend struct PheromoneCheck;   // tests/check_main.cpp
 
 public:
-    void init(int n_, double initial_trail) {
+    void init(int n_, double trail_0) {
         n = n_;
-        trail_0 = initial_trail;
-        trail_max = initial_trail;
-        base = (float)initial_trail;
-        for (int i = 0; i < n; ++i)
-            for (int k = 0; k < NN_ANTS; ++k) {
-                phe_nn[i][k] = base;
-                rev_phe[i][k] = base;
-            }
+        trail_max = trail_0;
+        base = (float)trail_0;
+        each_slot([&](int i, int k) { phe_nn[i][k] = rev_phe[i][k] = base; });
         clear_map();
-        build_reverse_index();   // knn[] is final once ACOinit calls init()
+        build_reverse_index();
     }
-
-    // Call once after params and problem are loaded.
-    // Precomputes the heuristic and the matching cached transition values
-    // for all kNN slots.
     void compute_heuristic() {
-        for (int i = 0; i < n; ++i)
-            for (int k = 0; k < NN_ANTS; ++k)
-                nn_heur[i][k] = heuristic_ij(i, knn[i][k]);
-        rebuild_total_nn();
+        each_slot([&](int i, int k) { nn_heur[i][k] = heuristic_ij(i, knn[i][k]); });
+        each_slot([&](int i, int k) { set_phe(i, k, phe_nn[i][k]); });
     }
-
-    void compute_total_information() {
-        // total_nn is kept in sync on every write; nothing to recompute here.
-    }
-
-    // realbench compute_nn_list_total_information (ants.c:240), used when LS is on:
-    // for each directed nn arc, copy phe[i][h] onto phe[h][i] when smaller.
-    // With the flat store the reverse slot is updated directly; when the
-    // reverse direction is not a kNN arc, read_dir(h,i) already mirrors it.
-    void compute_nn_list_total_information() {
-        for (int i = 0; i < n; ++i)
-            for (int j = 0; j < NN_ANTS; ++j) {
-                int h = knn[i][j];
-                int kh = nn_rank(h, i);
-                if (kh >= 0) {
-                    if (phe_nn[i][j] < phe_nn[h][kh]) set_phe(h, kh, phe_nn[i][j]);
-                } else if (phe_nn[i][j] < rev_phe[i][j]) {
-                    rev_phe[i][j] = phe_nn[i][j];
-                }
-            }
-    }
-
-    // realbench pheromone_trail_update: refresh the transition values for the next generation.
+    // realbench pheromone_trail_update with LS (compute_nn_list_total_information): phe[h][i] = min(phe[h][i], phe[i][h])
     void prepare_next_generation() {
-        if (params.local_search_flag > 0) compute_nn_list_total_information();
-        else compute_total_information();
+        if (params.local_search_flag == 0) return;
+        each_slot([&](int i, int j) {
+            const int h = knn[i][j], kh = nn_rank(h, i);
+            if (kh >= 0) { if (phe_nn[i][j] < phe_nn[h][kh]) set_phe(h, kh, phe_nn[i][j]); }
+            else if (phe_nn[i][j] < rev_phe[i][j]) rev_phe[i][j] = phe_nn[i][j];
+        });
     }
-
-    void pheromone_evaporation(){
-        if (params.local_search_flag > 0) {
-            // realbench mmas_evaporation_nn_list: evaporate candidate-list arcs
-            // and clamp to trail_min (only lower bound, no trail_max check).
-            for (int i = 0; i < n; ++i)
-                for (int k = 0; k < NN_ANTS; ++k) {
-                    float d = (float)((double)phe_nn[i][k] * (1.0 - params.rho));
-                    if (d < trail_min) d = (float)trail_min;
-                    set_phe(i, k, d);
-                }
-        } else {
-            base = (float)((double)base * (1.0 - params.rho));
-            for (auto& e : nn) {
-                e.second.first = (float)((double)e.second.first * (1.0 - params.rho));
-                e.second.second = (float)((double)e.second.second * (1.0 - params.rho));
-            }
-            for (int i = 0; i < n; ++i)
-                for (int k = 0; k < NN_ANTS; ++k) {
-                    set_phe(i, k, (float)((double)phe_nn[i][k] * (1.0 - params.rho)));
-                    rev_phe[i][k] = (float)((double)rev_phe[i][k] * (1.0 - params.rho));
-                }
+    void pheromone_evaporation() {
+        auto evap = [&](float v) { return (float)((double)v * (1.0 - params.rho)); };
+        if (params.local_search_flag > 0)   // realbench mmas_evaporation_nn_list: kNN arcs, clamp to trail_min
+            each_slot([&](int i, int k) { float d = evap(phe_nn[i][k]); set_phe(i, k, d < trail_min ? (float)trail_min : d); });
+        else {
+            base = evap(base);
+            for (auto& e : nn) e.second = {evap(e.second.first), evap(e.second.second)};
+            each_slot([&](int i, int k) { set_phe(i, k, evap(phe_nn[i][k])); rev_phe[i][k] = evap(rev_phe[i][k]); });
         }
     }
-
-    void deposit_pheromone_on_the_visited_arc(int i, int j, double val) {
-        deposit_impl(i, j, val);
-    }
-
+    void deposit(int i, int j, double val) { set_arc(i, j, (float)min((double)(float)((double)read_dir(i, j) + val), trail_max)); }
     void update_trail_limits(double fitness) {
         if (fitness <= 0) return;
         trail_max = 1.0 / (params.rho * fitness);
-        if (params.local_search_flag > 0) {
-            // realbench LS case: trail_min = trail_max / (2*n)
-            trail_min = trail_max / (2.0 * n);
-        } else {
-            // realbench no-LS case (ants.c update_statistics): p_x formula.
-            // Note (NN_ANTS+1)/2 is INTEGER division, matching realbench.
-            double p_x = exp(log(0.05) / n);
-            trail_min = 1.0 * (1.0 - p_x) / (p_x * (double)((NN_ANTS + 1) / 2));
-            trail_min = trail_max * trail_min;
-        }
+        const double p_x = exp(log(0.05) / n);   // realbench no-LS formula; (NN_ANTS + 1) / 2 is integer division
+        trail_min = params.local_search_flag > 0 ? trail_max / (2.0 * n)
+                                                 : trail_max * (1.0 * (1.0 - p_x) / (p_x * (double)((NN_ANTS + 1) / 2)));
     }
     void check_pheromone_trail_limits(double fitness) {
         update_trail_limits(fitness);
-        if (base > trail_max) base = (float)trail_max;
-        if (base < trail_min) base = (float)trail_min;
-        for (auto& e : nn) {
-            if (e.second.first > trail_max) e.second.first = (float)trail_max;
-            if (e.second.first < trail_min) e.second.first = (float)trail_min;
-            if (e.second.second > trail_max) e.second.second = (float)trail_max;
-            if (e.second.second < trail_min) e.second.second = (float)trail_min;
-        }
-        for (int i = 0; i < n; ++i)
-            for (int k = 0; k < NN_ANTS; ++k) {
-                float v = phe_nn[i][k];
-                if (v > trail_max) v = (float)trail_max;
-                if (v < trail_min) v = (float)trail_min;
-                set_phe(i, k, v);
-                float r = rev_phe[i][k];
-                if (r > trail_max) r = (float)trail_max;
-                if (r < trail_min) r = (float)trail_min;
-                rev_phe[i][k] = r;
-            }
+        auto clamp = [&](float v) { if (v > trail_max) v = (float)trail_max; return v < trail_min ? (float)trail_min : v; };
+        base = clamp(base);
+        for (auto& e : nn) e.second = {clamp(e.second.first), clamp(e.second.second)};
+        each_slot([&](int i, int k) { set_phe(i, k, clamp(phe_nn[i][k])); rev_phe[i][k] = clamp(rev_phe[i][k]); });
     }
-    void reset_pheromone() {
-        // MMAS pheromone trail re-initialization (used on stagnation restart).
+    void reset_pheromone() {   // MMAS restart
         base = (float)trail_max;
-        for (int i = 0; i < n; ++i)
-            for (int k = 0; k < NN_ANTS; ++k) {
-                set_phe(i, k, base);
-                rev_phe[i][k] = base;
-            }
+        each_slot([&](int i, int k) { set_phe(i, k, base); rev_phe[i][k] = base; });
         clear_map();
     }
-    double getPheromone(int i, int j) const {
-        return read_dir(i, j);
-    }
-    double getTotal(int i, int j) const {
-        return pow(read_dir(i, j), params.alpha1) * heuristic_ij(i, j);
-    }
-    // Hot path: cached transition value for NN slot k of node i (O(1), no hash).
-    double getTotal_nn(int i, int k) const {
-        return total_nn[i][k];
-    }
-    // Exact replacement of the O(n) argmax scan in Ant::choose_best_next
-    // (opt-time.md §1.1): argmax over unvisited real cities j of getTotal(i,j),
-    // ties -> smallest id. Returns -1 when every real city is visited.
-    //   special arcs (kNN, reverse-kNN, map): evaluated exactly, reading the
-    //     stored slot directly (reverse entries carry their pheromone index,
-    //     so no nn_rank / rev_rank / read_dir is needed);
-    //   base arcs (all others, pheromone == base): nearest valid city from
-    //     nextGrid (backup list, then exact grid search).
+    double getTotal(int i, int j) const { return pow(read_dir(i, j), params.alpha1) * heuristic_ij(i, j); }
+    double getTotal_nn(int i, int k) const { return total_nn[i][k]; }
+
+    // argmax over unvisited real cities j of getTotal(i, j), ties -> smallest id; -1 if none (realbench
+    // choose_best_next). Special arcs (kNN, reverse kNN, map) are evaluated exactly; every other arc has
+    // pheromone == base, so the best of them is the nearest valid city (nextGrid).
     int best_next(int i, const bool* visited) {
-        if (++stamp == INT_MAX) {
-            for (int j = 0; j <= n; ++j) mark[j] = 0;
-            stamp = 1;
-        }
-        const int real = (int)nCities;
+        if (++stamp == INT_MAX) fill(mark, mark + n + 1, 0), stamp = 1;
         int bj = -1;
         double bv = -1.0;
-        auto consider = [&](int j, double v) {
-            if (v > bv || (v == bv && j < bj)) { bv = v; bj = j; }
+        auto consider = [&](int j, auto value) {
+            if (mark[j] == stamp) return;   // duplicate kNN slot: the first one wins
+            mark[j] = stamp;
+            if (j >= nCities || visited[j]) return;
+            const double v = value();
+            if (v > bv || (v == bv && j < bj)) bv = v, bj = j;
         };
         mark[i] = stamp;
-        // 1. kNN arcs: read_dir(i,j) == phe_nn[i][first k], total_nn caches getTotal.
-        for (int k = 0; k < NN_ANTS; ++k) {
-            int j = knn[i][k];
-            if (mark[j] == stamp) continue;   // duplicate slot: first k wins (nn_rank)
-            mark[j] = stamp;
-            if (j < real && !visited[j]) consider(j, total_nn[i][k]);
+        for (int k = 0; k < NN_ANTS; ++k) consider(knn[i][k], [&] { return total_nn[i][k]; });
+        for (int p = rev_start[i]; p < rev_start[i + 1]; ++p)
+            consider(rev_src[p], [&] { return pow((double)rev_phe[rev_src[p]][rev_k[p]], params.alpha1) * heuristic_ij(i, rev_src[p]); });
+        for (int j : map_adj[i])
+            consider(j, [&] { return pow((double)dir(i, j, nn.find(key(i, j))->second), params.alpha1) * heuristic_ij(i, j); });
+        const int jb = nextGrid.nearest(i, visited, mark, stamp, nullptr, i < nCities ? knn_backup_prefix[i] : 0);
+        if (jb >= 0) {
+            const double v = pow((double)base, params.alpha1) * heuristic_ij(i, jb);
+            if (v > bv || (v == bv && jb < bj)) bv = v, bj = jb;
         }
-        // 2. reverse-kNN arcs: i in knn[j] at first rank rev_k -> rev_phe[j][rev_k].
-        for (int p = rev_start[i]; p < rev_start[i + 1]; ++p) {
-            int j = rev_src[p];
-            if (mark[j] == stamp) continue;
-            mark[j] = stamp;
-            if (j < real && !visited[j])
-                consider(j, pow((double)rev_phe[j][rev_k[p]], params.alpha1) * heuristic_ij(i, j));
-        }
-        // 3. map arcs.
-        for (int j : map_adj[i]) {
-            if (mark[j] == stamp) continue;
-            mark[j] = stamp;
-            if (j < real && !visited[j]) {
-                auto it = nn.find(key(i, j));
-                consider(j, pow((double)dir(i, j, it->second), params.alpha1) * heuristic_ij(i, j));
-            }
-        }
-        // 4. base arcs: nearest valid non-special city.
-        int jb = nextGrid.nearest(i, visited, mark, stamp);
-        if (jb >= 0) consider(jb, pow((double)base, params.alpha1) * heuristic_ij(i, jb));
         return bj;
-    }
-
-private:
-    // Old deposit: phe[i][j] += val (clamped to trail_max); phe[j][i] = phe[i][j].
-    void deposit_impl(int i, int j, double val) {
-        float nv = (float)((double)read_dir(i, j) + val);
-        if (nv > trail_max) nv = (float)trail_max;
-        set_arc(i, j, nv);
     }
 } Pheromone;

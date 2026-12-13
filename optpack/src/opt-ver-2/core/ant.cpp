@@ -1,144 +1,65 @@
-// LÀM GÌ:   một con kiến vẽ một lộ trình từ thành phố 0 đến đích (thành phố n-1): mỗi bước chọn ngẫu
-//           nhiên trong k láng giềng gần chưa đi, xác suất tỉ lệ pheromone × heuristic; nếu cả k đều đã
-//           đi thì lấy thành phố tốt nhất trên toàn bộ (choose_best_next).
-// ĐẦU VÀO:  Pheromone, knn[], RNG.  ĐẦU RA: state.sequence (lộ trình).
-// GỌI TỪ:   core/colony.cpp.  GỐC: bản chép trung thành ants.c của aco++ (realbench).
+// A solution (route + plan) and the colony: each ant walks 0 -> destination (realbench ants.c, same RNG draws).
+bool termination_criterion();   // core/setup.cpp
+
+struct State {
+    int sequence[MAX_CITIES];
+    int sequenceSize = 0;
+    Packing packing;
+    double solution_cost() { packing = pack_items(sequence, sequenceSize); return packing.totalProfit; }
+};
 
 struct Ant {
-    struct Memory {
-        bool visited_components[MAX_CITIES];
-
-        void reset(int n) {
-            memset(visited_components, 0, n);
-        }
-
-        bool visited(int id) const {
-            return visited_components[id];
-        }
-
-        void visit(int id) {
-            visited_components[id] = true;
-        }
-    };
-
     State state;
-    Memory memory;
+    bool visited[MAX_CITIES];
 
-    /*------------------------------------------------------------*/
-
-    void initialize(int numberOfComponents) {
-        state.sequenceSize = 0;
-        memory.reset(numberOfComponents);
-        memory.visit(nCities);   // dummy node (id == nCities) is never a candidate
+    bool done() const {
+        const int len = state.sequenceSize;
+        return len >= nCities || (len > 0 && state.sequence[len - 1] == nCities - 1);
     }
-
-    bool termination_condition() const {
-        if (state.sequenceSize >= nCities) return true;
-        if (state.sequenceSize > 0 && state.sequence[state.sequenceSize - 1] == nCities - 1) return true;
-        return false;
+    void visit(int c) { state.sequence[state.sequenceSize++] = c; visited[c] = true; }
+    void choose_best_next(int cur) {   // realbench choose_best_next, via Pheromone::best_next
+        const int next = Pheromone.best_next(cur, visited);
+        if (next < 0) { log_debug("ant: no unvisited city left (cannot happen)"); abort(); }
+        visit(next);
     }
-
-    /*------------------------------------------------------------*/
-
-    void visit_component(const Component& component) {
-        state.sequence[state.sequenceSize++] = component.id;
-        memory.visit(component.id);
-    }
-
-    double transition_score(const Component& from, const Component& to) const {
-        return Pheromone.getTotal(from.id, to.id);
-    }
-
-    /*------------------------------------------------------------*/
-
-    // Faithful port of realbench choose_best_next (ants.c:302): pick the
-    // unvisited city with maximal total[pheromone*heuristic].
-    void choose_best_next() {
-        const Component& current = componentList[state.sequence[state.sequenceSize - 1]];
-        // Special arcs + nearest base arc instead of the O(n) scan (opt-time.md §1.1).
-        int next_city = Pheromone.best_next(current.id, memory.visited_components);
-        if (next_city < 0) {
-            // every real city is visited, the destination included: the route would have ended
-            // before this step (termination_condition), so this cannot happen. The old code indexed
-            // componentList[nCities + 1] here, i.e. silently revisited city 0.
-            log_debug("ant: no unvisited city left at step ", state.sequenceSize, " (cannot happen)");
-            abort();
-        }
-        visit_component(componentList[next_city]);
-    }
-
-    /*------------------------------------------------------------*/
-
-    // Faithful port of realbench neighbour_choose_best_next (ants.c:335).
-    void neighbour_choose_best_next() {
-        const Component& current = componentList[state.sequence[state.sequenceSize - 1]];
-        int next_city = nCities + 1;
-        double value_best = -1.0;
-        for (int i = 0; i < NN_ANTS; ++i) {
-            int help_city = knn[current.id][i];
-            if (memory.visited(help_city)) continue;
-            double help = transition_score(current, componentList[help_city]);
-            if (help > value_best) { value_best = help; next_city = help_city; }
-        }
-        if (next_city == nCities + 1)
-            choose_best_next();
-        else {
-            visit_component(componentList[next_city]);
-        }
-    }
-
-    /*------------------------------------------------------------*/
-
-    // Faithful port of realbench neighbour_choose_and_move_to_next (ants.c:405).
-    // q_0 == 0.0 for MMAS, so the ACS exploitation branch never consumes RNG.
+    // realbench neighbour_choose_and_move_to_next (q_0 = 0 for MMAS)
     void move_next() {
-        if (nCities == 0)
-            return;
-
-        if (termination_condition())
-            return;
-
-        // Start node
-        if (state.sequenceSize == 0) {
-            visit_component(componentList[0]);
-            return;
+        if (state.sequenceSize == 0) return visit(0);
+        const int cur = state.sequence[state.sequenceSize - 1];
+        static double prob[MAX_KN + 1];
+        double sum = 0.0;
+        for (int k = 0; k < NN_ANTS; ++k) sum += prob[k] = visited[knn[cur][k]] ? 0.0 : Pheromone.getTotal_nn(cur, k);
+        if (sum <= 0.0) return choose_best_next(cur);
+        const double rnd = ran01(&seed) * sum;
+        prob[NN_ANTS] = HUGE_VAL;
+        int k = 0;
+        for (double partial = prob[0]; partial <= rnd; partial += prob[++k]) {}
+        if (k < NN_ANTS) return visit(knn[cur][k]);
+        int best = -1;   // rounding case: realbench neighbour_choose_best_next
+        double bv = -1.0;
+        for (int q = 0; q < NN_ANTS; ++q) {
+            const int j = knn[cur][q];
+            if (!visited[j] && Pheromone.getTotal(cur, j) > bv) bv = Pheromone.getTotal(cur, j), best = j;
         }
-
-        const Component& current = componentList[state.sequence[state.sequenceSize - 1]];
-
-        static double prob_ptr[MAX_CITIES + 1];
-        double sum_prob = 0.0;
-        for (int i = 0; i < NN_ANTS; ++i) {
-            int help_city = knn[current.id][i];
-            if (memory.visited(help_city)) {
-                prob_ptr[i] = 0.0;
-            } else {
-                prob_ptr[i] = Pheromone.getTotal_nn(current.id, i);
-                sum_prob += prob_ptr[i];
-            }
-        }
-
-        if (sum_prob <= 0.0) {
-            /* all cities in candidate set are tabu */
-            choose_best_next();
-            return;
-        }
-
-        double rnd = ran01(&seed);
-        rnd *= sum_prob;
-        int i = 0;
-        double partial_sum = prob_ptr[i];
-        prob_ptr[NN_ANTS] = HUGE_VAL;   /* sentinel: loop always stops */
-        while (partial_sum <= rnd) {
-            i++;
-            partial_sum += prob_ptr[i];
-        }
-        if (i == NN_ANTS) {
-            /* very rare rounding case (rnd close to 1) */
-            neighbour_choose_best_next();
-            return;
-        }
-        int help = knn[current.id][i];
-        visit_component(componentList[help]);
+        best < 0 ? choose_best_next(cur) : visit(best);
     }
 };
+
+struct Colony {
+    Ant* ants = nullptr;
+    int antsCount = 0;
+    // every ant one step per round. hard_deadline: check the clock every 256 rounds and give up (false) when over.
+    bool ants_build_routes(bool hard_deadline = false) {
+        for (int a = 0; a < antsCount; ++a) {
+            ants[a].state.sequenceSize = 0;
+            memset(ants[a].visited, 0, nCities + 1);
+            ants[a].visited[nCities] = true;   // dummy
+        }
+        for (long round = 1; ; ++round) {
+            if (hard_deadline && (round & 255) == 0 && termination_criterion()) return false;
+            bool moved = false;
+            for (int a = 0; a < antsCount; ++a) if (!ants[a].done()) ants[a].move_next(), moved = true;
+            if (!moved) return true;
+        }
+    }
+} Colony;

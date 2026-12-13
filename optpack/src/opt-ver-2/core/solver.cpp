@@ -1,294 +1,128 @@
-// LÀM GÌ:   phần "não" của một generation: với từng con kiến chạy 2-opt và chọn đồ, giữ lời giải tốt
-//           nhất (của vòng, từ lần restart, từ đầu), rải pheromone theo lịch MMAS, restart khi đàn bị kẹt.
-// ĐẦU VÀO:  Colony (lộ trình vừa vẽ), Pheromone.  ĐẦU RA: best_solution / best_cost.
-// GỌI TỪ:   main.cpp (vòng lặp chính), extensions/polish (đọc và thay best_solution).
-// GỐC:      update_statistics / daemon_actions / search_control của aco++ (realbench).
+// One generation (realbench update_statistics / daemon_actions / search_control): 2-opt + pack per ant,
+// iteration / restart / global best, MMAS deposit schedule, restart on stagnation.
+bool termination_criterion();
 
-class Solver {
-public:
-    State best_solution;                  // best-so-far (global best)
-    double best_cost = -INF;         // profit of best_solution (maximize)
-    bool has_best_solution = false;
+struct Solver {
+    State best_solution, restart_best_solution;
+    double best_cost = -INF, restart_best_cost = -INF, iter_best_cost = -INF, UB = 0, best_found_time = 0;
+    bool has_best_solution = false, has_restart_best = false;
+    int u_gb = 25, restart_iteration = 1, restart_found_best = 0, best_found_iteration = 0;
+    double restart_u = 1, restart_found_u = 0, last_u = 0;   // the same in "generation units" (gen_units)
+    Ant* iter_best_ant = nullptr;
 
-    State restart_best_solution;          // best since last restart
-    double restart_best_cost = -INF;
-    bool has_restart_best = false;
-
-    double UB = 0;                   // sum of all item profits (for fitness)
-
-    int u_gb = 25;                        // update global/restart best every u_gb iterations
-    int restart_iteration = 1;            // iteration when last restart happened (realbench init_try)
-    int restart_found_best = 0;           // iteration when restart-best was found/improved (MMAS schedule)
-    int best_found_iteration = 0;         // iteration when best_solution was found (0 = initial NN tour)
-    double best_found_time = 0.0;         // elapsed_time() at that moment (reported as "found at")
-    double lambda = 0.05;                 // lambda-branching factor parameter
-    double branch_fac = 1.00001;          // stagnation threshold
-    double branching_factor = 0.0;
-
-    Ant* iter_best_ant = nullptr;         // iteration-best ant
-    double iter_best_cost = -INF;
-
-    // THOP is maximization; convert profit to a minimization fitness
-    double fitness(double cost) const { return UB + 1.0 - cost; }
-
-    void init_upper_bound() {
-        UB = compute_upper_bound();
+    double fitness(double cost) const { return UB + 1.0 - cost; }   // MMAS minimizes
+    // clock of the MMAS schedule: the iteration, or with --mmas-time G, G · elapsed / ACO budget (so the schedule
+    // does not depend on how many generations an instance gets). Default: exactly the iteration (same decisions).
+    double gen_units(int iteration) const {
+        if (!params.mmas_time) return iteration;
+        const double budget = params.time_limit - (params.polish ? params.polish_reserve : 0.0);
+        return params.mmas_time * elapsed_time() / max(budget, 1e-9);
     }
 
-    void deposit_solution(State& s, double cost) {
-        if (s.sequenceSize < 2) return;
-        double d_tau = 1.0 / fitness(cost);
-        for (int i = 0; i + 1 < s.sequenceSize; ++i)
-            Pheromone.deposit_pheromone_on_the_visited_arc(
-                s.sequence[i], s.sequence[i + 1], d_tau);
-        // realbench global_update_pheromone deposits on the CLOSED tour, which
-        // includes the dummy node arcs: dest -> dummy and dummy -> start.
-        const int dummy = nCities;
-        Pheromone.deposit_pheromone_on_the_visited_arc(
-            s.sequence[s.sequenceSize - 1], dummy, d_tau);
-        Pheromone.deposit_pheromone_on_the_visited_arc(
-            dummy, s.sequence[0], d_tau);
+    bool build_routes(int iteration) {   // false: --hard-deadline hit during construction (generation dropped)
+        double s = 0;
+        bool complete;
+        { ScopedTimer t{s}; complete = Colony.ants_build_routes(params.hard_deadline); }
+        phase_times.construction += s;
+        const auto& g = nextGrid.st;
+        fprintf(stderr, "[prof] it=%d construction=%.1fms\n[prof] it=%d best_next calls=%lld backup_hit=%lld ring=%lld "
+                "ring_cells=%lld none=%lld\n", iteration, s * 1000, iteration, g.calls, g.hit_backup, g.ring_calls, g.ring_cells, g.none);
+        nextGrid.st = {};
+        return complete;
     }
-
-    /*------------------------------------------------------------*/
-
-    // Step 1: every ant draws a route (core/colony.cpp). Timed for the [prof] line.
-    void build_routes(int iteration) {
-        auto t1 = chrono::high_resolution_clock::now();
-        Colony.ants_build_routes();
-        auto t2 = chrono::high_resolution_clock::now();
-        log_generation_construction(iteration, chrono::duration_cast<chrono::microseconds>(t2 - t1).count() / 1000.0);
-    }
-
-    // One generation, steps 2-4: shorten every ant's route with 2-opt, pack its items, keep the
-    // iteration best, then the best-so-far. Per ant, LS and pack alternate (RNG order of realbench).
     void evaluate_ants(int iteration) {
-        double pack_time = 0, ls_time = 0;   // microseconds, for the [prof] line
+        double pack_s = 0, ls_s = 0;
+        const bool ls = params.local_search_flag > 0;
         iter_best_cost = -INF; iter_best_ant = nullptr;
-        const bool do_prepack = (params.prepack != 0 || params.local_search_flag == 0);
-        if (do_prepack) pack_before_2opt(pack_time);
-        else pre_ls_cost.assign(Colony.antsCount, -INF);
+        if (params.pack_ref > 0 && has_best_solution) {
+            static vector<long> pz;
+            pz.clear();
+            for (long k = 0; k < nItems; ++k) if (best_solution.packing.picked[k]) pz.push_back(items[k].profit);
+            if (!pz.empty()) {
+                nth_element(pz.begin(), pz.begin() + pz.size() / 2, pz.end());
+                pack_ref_mu = params.pack_ref * (double)pz[pz.size() / 2];
+                pack_ref_mark = best_solution.packing.picked;
+            }
+        }
         for (int a = 0; a < Colony.antsCount; ++a) {
-            Ant& ant = Colony.ants[a];
-            if (ant.state.sequenceSize == 0) continue;
-            const double cost = (params.local_search_flag > 0)
-                ? shorten_and_pack_ant(a, do_prepack, pack_time, ls_time) : pre_ls_cost[a];
-            if (cost > iter_best_cost) { iter_best_cost = cost; iter_best_ant = &ant; }
-            // realbench local_search() checks the time limit after every ant when LS is on
-            if (params.local_search_flag > 0 && termination_criterion()) break;
+            State& s = Colony.ants[a].state;
+            if (s.sequenceSize == 0) continue;
+            if (params.hard_deadline && termination_criterion()) break;   // do not start an ant after the deadline
+            if (ls) { ScopedTimer t{ls_s}; ls_run(s); }
+            double cost;
+            { ScopedTimer t{pack_s}; cost = s.solution_cost(); }
+            if (cost > iter_best_cost) iter_best_cost = cost, iter_best_ant = &Colony.ants[a];
+            if (ls && termination_criterion()) break;   // realbench local_search() checks the time after every ant
         }
-        log_generation_pack_ls(iteration, pack_time, ls_time);
-        if (iter_best_ant != nullptr) remember_best_solution(iteration);
-    }
-
-    // Kept per ant only when packing before 2-opt (--prepack 1, or no LS): its cost, and with LS
-    // also its route and plan, so that a worse post-LS solution can be reverted.
-    vector<double> pre_ls_cost;
-    vector<int> pre_seq, pre_seq_size;
-    vector<uint8_t> pre_picked;
-    vector<int64_t> pre_weight, pre_profit;
-
-    // --prepack 0 (default): with LS on, the pre-LS pack is skipped. On pla85900 it never produced
-    // the iteration best and triggered an LS revert in only 2.5 % of the cases, while costing half of
-    // all pack calls. Without it there is no revert: the post-LS tour and plan are always kept.
-    void pack_before_2opt(double& pack_time) {
-        const int na = Colony.antsCount;
-        const bool keep = params.local_search_flag > 0;
-        pre_ls_cost.assign(na, 0.0);
-        pre_seq_size.assign(na, 0);
-        pre_seq.assign((size_t)na * MAX_CITIES, 0);
-        if (keep) { pre_picked.assign((size_t)na * nItems, 0); pre_weight.assign(na, 0); pre_profit.assign(na, 0); }
-        for (int a = 0; a < na; ++a) {
-            Ant& ant = Colony.ants[a];
-            if (ant.state.sequenceSize == 0) { pre_ls_cost[a] = -INF; continue; }
-            auto t1 = chrono::high_resolution_clock::now();
-            pre_ls_cost[a] = ant.state.solution_cost();
-            auto t2 = chrono::high_resolution_clock::now();
-            pack_time += chrono::duration_cast<chrono::microseconds>(t2 - t1).count();
-            pre_seq_size[a] = ant.state.sequenceSize;
-            for (int i = 0; i < ant.state.sequenceSize; ++i) pre_seq[(size_t)a * MAX_CITIES + i] = ant.state.sequence[i];
-            if (keep) {
-                memcpy(&pre_picked[(size_t)a * nItems], ant.state.packing.picked, nItems);
-                pre_weight[a] = ant.state.packing.totalWeight;
-                pre_profit[a] = ant.state.packing.totalProfit;
-            }
-        }
-    }
-
-    // 2-opt on ant a's route, then pack it. With --prepack 1 a worse result is reverted.
-    double shorten_and_pack_ant(int a, bool do_prepack, double& pack_time, double& ls_time) {
-        Ant& ant = Colony.ants[a];
-        double cost = pre_ls_cost[a];
-        auto t3 = chrono::high_resolution_clock::now();
-        ls_run(ant.state, params.local_search_flag);
-        auto t4 = chrono::high_resolution_clock::now();
-        ls_time += chrono::duration_cast<chrono::microseconds>(t4 - t3).count();
-        const double post_ls_cost = ant.state.solution_cost();
-        auto t5 = chrono::high_resolution_clock::now();
-        pack_time += chrono::duration_cast<chrono::microseconds>(t5 - t4).count();
-        const bool revert = do_prepack && post_ls_cost < pre_ls_cost[a];
-        if (revert) {
-            ant.state.sequenceSize = pre_seq_size[a];
-            for (int i = 0; i < pre_seq_size[a]; ++i) ant.state.sequence[i] = pre_seq[(size_t)a * MAX_CITIES + i];
-            memcpy(ant.state.packing.picked, &pre_picked[(size_t)a * nItems], nItems);
-            ant.state.packing.totalWeight = pre_weight[a];
-            ant.state.packing.totalProfit = pre_profit[a];
-        } else {
-            cost = post_ls_cost;
-        }
-        return cost;
-    }
-
-    // Step 4: the iteration best may become the best-so-far and the restart best;
-    // the MMAS trail limits follow the best-so-far.
-    void remember_best_solution(int iteration) {
-        bool is_new_best = (!has_best_solution || iter_best_cost > best_cost);
-        if (is_new_best) {
-            best_cost = iter_best_cost;
-            best_solution = iter_best_ant->state;
-            has_best_solution = true;
-            restart_found_best = iteration;
-            best_found_iteration = iteration;
+        pack_ref_mark = nullptr;
+        phase_times.pack += pack_s; phase_times.ls += ls_s;
+        fprintf(stderr, "[prof] it=%d pack=%.1fms ls=%.1fms\n", iteration, pack_s * 1000, ls_s * 1000);
+        if (!iter_best_ant) return;
+        const State& it = iter_best_ant->state;
+        if (!has_best_solution || iter_best_cost > best_cost) {
+            best_cost = iter_best_cost; best_solution = it; has_best_solution = true;
+            restart_found_best = best_found_iteration = iteration;
+            restart_found_u = gen_units(iteration);
             best_found_time = elapsed_time();
-            log_debug("aco: new best solution found with cost ", (long int)best_cost,
-                 " and ", best_solution.sequenceSize, " components");
-        } else {
-            log_debug("aco: generation ", iteration,
-                 " iter_best with cost ", (long int)iter_best_cost,
-                 " and ", iter_best_ant->state.sequenceSize,
-                 " components, best_so_far = ", (long int)best_cost);
+            log_debug("aco: new best ", (long)best_cost, " (", it.sequenceSize, " cities)");
         }
-        printf("best %10ld,        iteration: %10ld,        time %10.2f\n",
-               (long int)best_cost, (long int)iteration, elapsed_time());
-        fflush(stdout);
-        if (log_report_file) {
-            fprintf(log_report_file, "best %10ld,        iteration: %10ld,        time %10.2f\n",
-                    (long int)best_cost, (long int)iteration, elapsed_time());
-            fflush(log_report_file);
-        }
-        if (!has_restart_best || iter_best_cost > restart_best_cost) {
-            restart_best_cost = iter_best_cost;
-            restart_best_solution = iter_best_ant->state;
-            has_restart_best = true;
-            restart_found_best = iteration;
-        }
-        if (has_best_solution)
-            Pheromone.update_trail_limits(fitness(best_cost));
+        char line[128];
+        snprintf(line, sizeof line, "best %10ld,        iteration: %10ld,        time %10.2f\n", (long)best_cost, (long)iteration, elapsed_time());
+        fputs(line, stdout); fflush(stdout);
+        if (log_report_file) fputs(line, log_report_file), fflush(log_report_file);
+        if (!has_restart_best || iter_best_cost > restart_best_cost)
+            restart_best_cost = iter_best_cost, restart_best_solution = it, has_restart_best = true, restart_found_best = iteration,
+            restart_found_u = gen_units(iteration);
+        Pheromone.update_trail_limits(fitness(best_cost));
     }
-
-    /*------------------------------------------------------------*/
-
-    double node_branching(double l) {
-        int n = nCities;
-        double total = 0.0;
-        for (int m = 0; m < n; ++m) {
-            double min = (double)Pheromone.getPheromone(m, knn[m][0]);
-            double max = min;
-            for (int k = 0; k < NN_ANTS; ++k) {
-                double p = (double)Pheromone.getPheromone(m, knn[m][k]);
-                if (p > max) max = p;
-                if (p < min) min = p;
-            }
-            double cutoff = min + l * (max - min);
-            double count = 0.0;
-            for (int k = 0; k < NN_ANTS; ++k) {
-                if ((double)Pheromone.getPheromone(m, knn[m][k]) > cutoff)
-                    count += 1.0;
-            }
-            total += count;
-        }
-        // normalize branching factor to minimal value 1
-        return total / (double)(n * 2);
+    void deposit(const State& s, double cost) {   // on the closed tour: ..., dest -> dummy -> start
+        if (s.sequenceSize < 2) return;
+        const double d_tau = 1.0 / fitness(cost);
+        for (int i = 0; i + 1 < s.sequenceSize; ++i) Pheromone.deposit(s.sequence[i], s.sequence[i + 1], d_tau);
+        Pheromone.deposit(s.sequence[s.sequenceSize - 1], nCities, d_tau);
+        Pheromone.deposit(nCities, s.sequence[0], d_tau);
     }
-
-    /*------------------------------------------------------------*/
-
-    void deposit_pheromone(int iteration) {
-        // MMAS global pheromone update: iteration-best or best-so-far/restart-best
-        if (iteration % u_gb) {
-            if (iter_best_ant != nullptr)
-                deposit_solution(iter_best_ant->state, iter_best_cost);
-        } else {
-            if (u_gb == 1 && (iteration - restart_found_best > 50))
-                deposit_solution(best_solution, best_cost);
-            else if (has_restart_best)
-                deposit_solution(restart_best_solution, restart_best_cost);
-        }
-
-        // u_gb schedule (only applied when local search is used)
-        if (params.local_search_flag > 0) {
-            if ((iteration - restart_iteration) < 25)
-                u_gb = 25;
-            else if ((iteration - restart_iteration) < 75)
-                u_gb = 5;
-            else if ((iteration - restart_iteration) < 125)
-                u_gb = 3;
-            else if ((iteration - restart_iteration) < 250)
-                u_gb = 2;
-            else
-                u_gb = 1;
-        } else {
-            u_gb = 25;
-        }
-
-        // realbench: check_pheromone_trail_limits is only called for MMAS WITHOUT local
-        // search. With LS, trail_min is enforced inside mmas_evaporation_nn_list.
-        if (params.local_search_flag == 0 && has_best_solution)
-            Pheromone.check_pheromone_trail_limits(fitness(best_cost));
-    }
-
-    /*------------------------------------------------------------*/
-
-    // Steps 5-6 of a generation: old trails fade, a good solution is reinforced (MMAS schedule),
-    // the pheromone is reset if the colony is stuck, and the ants' transition table is refreshed.
     void update_pheromone(int iteration) {
-        ScopedTimer timer(phase_times.pheromone);
+        ScopedTimer timer{phase_times.pheromone};
         Pheromone.pheromone_evaporation();
-        deposit_pheromone(iteration);
-        restart_if_stagnant(iteration);
+        const double u = gen_units(iteration);
+        if (iteration % u_gb) { if (iter_best_ant) deposit(iter_best_ant->state, iter_best_cost); }
+        else if (u_gb == 1 && u - restart_found_u > 50) deposit(best_solution, best_cost);
+        else if (has_restart_best) deposit(restart_best_solution, restart_best_cost);
+        const double since = u - restart_u;
+        u_gb = (params.local_search_flag == 0 || since < 25) ? 25 : since < 75 ? 5 : since < 125 ? 3 : since < 250 ? 2 : 1;
+        if (params.local_search_flag == 0 && has_best_solution) Pheromone.check_pheromone_trail_limits(fitness(best_cost));
+        const int every = params.restart_every;
+        const bool check = params.mmas_time ? floor(u / every) > floor(last_u / every) : iteration % every == 0;
+        last_u = u;
+        if (check && u - restart_found_u > params.restart_stag && node_branching(params.restart_lambda) < params.restart_bf) {
+            Pheromone.reset_pheromone();
+            restart_iteration = iteration; restart_u = u;
+            restart_best_cost = -INF; has_restart_best = false;
+            log_debug("aco: stagnation, pheromone re-initialized at iteration ", iteration);
+        }
         Pheromone.prepare_next_generation();
     }
-
-    void restart_if_stagnant(int iteration) {
-        if (!(iteration % 100)) {
-            branching_factor = node_branching(lambda);
-            if (branching_factor < branch_fac && (iteration - restart_found_best > 250)) {
-                Pheromone.reset_pheromone();
-                restart_iteration = iteration;
-                restart_best_cost = -INF;
-                has_restart_best = false;
-                log_debug("aco: stagnation (branching_factor=", branching_factor,
-                     "); pheromone re-initialized at iteration ", iteration);
-            }
+    // lambda-branching factor: kNN arcs per city above min + l (max − min), / 2
+    double node_branching(double l) const {
+        double total = 0.0;
+        for (int m = 0; m < nCities; ++m) {
+            double lo = Pheromone.read_dir(m, knn[m][0]), hi = lo;
+            for (int k = 0; k < NN_ANTS; ++k) hi = max<double>(hi, Pheromone.read_dir(m, knn[m][k])), lo = min<double>(lo, Pheromone.read_dir(m, knn[m][k]));
+            for (int k = 0; k < NN_ANTS; ++k) total += Pheromone.read_dir(m, knn[m][k]) > lo + l * (hi - lo);
         }
+        return total / (double)(nCities * 2);
     }
-
-    /*------------------------------------------------------------*/
-
-    // Faithful adapter: run the ported realbench local search on a State tour.
-    // Builds a closed tour [sequence..., dummy, wrap], runs the ported LS, then
-    // extracts back the open path (walk from 0 until hitting the dummy node).
-    void ls_run(State& s, int ls_flag) {
-        if (s.sequenceSize < 2) return;
-        // realbench only LS on complete 0->destination open tours. Skip partial
-        // ones (e.g. ants cut off mid-construction) so two_opt_first never sees
-        // an invalid cycle.
-        if (s.sequence[s.sequenceSize - 1] != nCities - 1) return;
-        const int dummy = nCities;
-        static long int tour[MAX_CITIES + 2];
-        const int t_size = s.sequenceSize + 2;   // + dummy + wrap
-        for (int i = 0; i < s.sequenceSize; ++i) tour[i] = s.sequence[i];
-        tour[s.sequenceSize] = dummy;
-        tour[s.sequenceSize + 1] = tour[0];
-
-        if (ls_flag != 1) return;
-        two_opt_first(tour, t_size);
-
-        const int n = t_size - 1;
+    // 2-opt on a complete route 0 -> destination, closed through the dummy node
+    void ls_run(State& s) {
+        const int len = s.sequenceSize;
+        if (len < 2 || s.sequence[len - 1] != nCities - 1) return;
+        static long tour[MAX_CITIES + 2];
+        copy(s.sequence, s.sequence + len, tour);
+        tour[len] = nCities;
+        tour[len + 1] = tour[0];
+        two_opt_first(tour, len + 2);
         s.sequenceSize = 0;
-        for (int i = 0; i < n; ++i) {
-            if (tour[i] == dummy) break;
-            s.sequence[s.sequenceSize++] = (int)tour[i];
-        }
+        for (int i = 0; i < len + 1 && tour[i] != nCities; ++i) s.sequence[s.sequenceSize++] = (int)tour[i];
     }
 } solver;

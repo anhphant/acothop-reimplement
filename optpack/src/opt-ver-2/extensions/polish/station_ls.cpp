@@ -1,114 +1,53 @@
-// LÀM GÌ:   "polish" một lời giải theo trạm (trạm = thành phố có nhặt đồ). Ba bước:
-//             (A) route_ls():      giữ nguyên tập trạm, sắp lại thứ tự cho thời gian đi ngắn hơn;
-//             (B) refill_items():  dùng thời gian dư để nhặt thêm đồ ở các thành phố đang ghé;
-//             (C) refill_cities(): ghé thêm thành phố mới (cùng các món đáng nhặt ở đó).
-// ĐẦU VÀO:  Route (lộ trình theo trạm + kế hoạch nhặt đồ), kNN theo thành phố.
-// ĐẦU RA:   Route sửa tại chỗ, luôn khả thi với biên an toàn: T ≤ maxTime − SAFETY và W ≤ capacity.
-// GỌI TỪ:   extensions/polish/polish_aco.cpp (--polish, mặc định), tools/polish_main.cpp, tools/gapcert_main.cpp.
-// TÀI LIỆU: docs/E3.md (thiết kế), docs/experiment_plan.md E8, E10 (kết quả).
-//
-// Mô hình (giống pack_items() và thop_check.py). A[0] = 0 (xuất phát), A[1..m] = các trạm, A[m+1] = đích.
-// Chặng k đi từ A[k−1] tới A[k] và chở tải W_k = tổng cân nặng đã nhặt ở A[0..k−1]:
-//     T = Σ_k d(A[k−1], A[k]) / v(W_k),      v(w) = vmax − ν·w.
-// Nhặt thêm cân nặng ở A[k] làm mọi chặng sau k chậm đi. Đạo hàm
-//     G[k] = ∂T/∂w tại A[k] = ν · Σ_{r>k} d_r / v(W_r)²,
-// nên G[k]·w là ước lượng thời gian tăng khi nhặt món nặng w ở A[k]. Vì 1/v(w) lồi theo w, đây là cận dưới.
-#include <bits/stdc++.h>
-using namespace std;
-
+// Station-route polish (docs/E3.md). Route A = 0, stations, destination; leg k carries W_k (weight picked
+// before it): T = Σ d_k / (vmax − ν W_k). G[k] = ∂T/∂w at A[k] = ν Σ_{r>k} d_r / v_r² (a lower bound, 1/v convex).
+// (A) route_ls: 2-opt / Or-opt between near stations; (B) refill_items: batches by p / (G w), binary search on
+// failure; (C) refill_cities: insert near cities worth more than λ × time (λ = 5 % quantile, halved if stuck).
+// The route stays feasible with margin: T <= maxTime − SAFETY, W <= capacity.
 namespace sls {
-
-const double SAFETY = 1e-3;   // biên làm tròn so với checker Python
+const double SAFETY = 1e-3;
 
 struct Route {
-    vector<int> A;            // A[0] = 0, A[1..m] = trạm, A[m+1] = đích
-    vector<int> pos;          // thành phố → vị trí trong A, −1 nếu không có
-    vector<char> picked;      // món → có nhặt không
-    vector<long long> wst;    // thành phố → tổng cân nặng nhặt ở đó
-    vector<long long> pst;    // thành phố → tổng giá trị nhặt ở đó
-    // tính lại bằng rebuild()
-    vector<long long> Wb;     // Wb[k] = W_k, tải trên chặng k
-    vector<double> legT;      // legT[k] = thời gian chặng k
-    vector<double> G;         // G[k] = ∂T/∂w tại A[k]
+    vector<int> A, pos;                  // pos: city -> index in A, -1 if absent
+    vector<char> picked;
+    vector<long long> wst, pst, Wb;      // weight / profit picked per city; Wb[k] = W_k (rebuild)
+    vector<double> legT, G;              // time of leg k; G[k] (rebuild)
     double T = 0; long long W = 0, P = 0;
     int m() const { return (int)A.size() - 2; }
 };
+struct LSStats { long long oropt = 0, twoopt = 0, evals = 0, filtered = 0; };
+// S2 filter (gecco2027_plan C1.3, docs/1312report.md level 2): before the exact O(window) sweep, a lower bound on the
+// new window time from Fenwick sums of leg lengths; a move is skipped only when the bound already says "not faster",
+// so the accepted moves (and the route) are the same as without the filter (28/28 E3 inputs: same .sol, 2.2x faster).
+inline bool ls_filter = true;
+struct RefillStats { long long items_added = 0, cities_added = 0, dP_items = 0, dP_cities = 0; };
+using StepHook = void (*)(const Route&);   // called after each accepted LS step (tests)
 
 inline double speed(long long w) { return maxSpeed - nu * (double)w; }
-
 static inline bool feasible(const Route& R) { return R.T <= maxTime - SAFETY && R.W <= capacity; }
 
-// Tính lại mọi đại lượng dẫn xuất (Wb, legT, G, T, W, P, pos) từ A, wst, pst.
 void rebuild(Route& R) {
     const int n = (int)R.A.size();
     R.Wb.assign(n, 0); R.legT.assign(n, 0.0); R.G.assign(n, 0.0);
     long long w = R.wst[R.A[0]];
-    double T = 0;
+    R.T = 0;
     for (int k = 1; k < n; ++k) {
         R.Wb[k] = w;
-        R.legT[k] = distance(R.A[k - 1], R.A[k]) / speed(w);
-        T += R.legT[k];
+        R.T += R.legT[k] = distance(R.A[k - 1], R.A[k]) / speed(w);
         w += R.wst[R.A[k]];
     }
-    R.T = T; R.W = w;
-    double acc = 0;                              // ν · Σ d_r / v_r² trên các chặng sau k
+    R.W = w; R.P = 0;
+    double acc = 0;
     for (int k = n - 1; k >= 0; --k) {
         R.G[k] = nu * acc;
-        if (k >= 1) { double v = speed(R.Wb[k]); acc += distance(R.A[k - 1], R.A[k]) / (v * v); }
+        if (k >= 1) { const double v = speed(R.Wb[k]); acc += distance(R.A[k - 1], R.A[k]) / (v * v); }
     }
-    long long P = 0;
-    for (int k = 0; k < n; ++k) P += R.pst[R.A[k]];
-    R.P = P;
-    for (int k = 0; k < n; ++k) R.pos[R.A[k]] = k;
+    for (int k = 0; k < n; ++k) R.P += R.pst[R.A[k]], R.pos[R.A[k]] = k;
 }
 
-// Lớn nhất cnt trong [0, n − 1] mà fits(cnt) đúng (tìm nhị phân; fits(0) coi như đúng, cnt = n đã hỏng).
-template <class F> static int largest_fitting_prefix(int n, F fits) {
+template <class F> static int largest_fitting_prefix(int n, F fits) {   // largest cnt in [0, n-1] with fits(cnt)
     int lo = 0, hi = n - 1;
-    while (lo < hi) {
-        const int mid = (lo + hi + 1) / 2;
-        if (fits(mid)) lo = mid; else hi = mid - 1;
-    }
+    while (lo < hi) { const int mid = (lo + hi + 1) / 2; if (fits(mid)) lo = mid; else hi = mid - 1; }
     return lo;
-}
-
-/* ==== (A) Sắp lại thứ tự trạm ================================================================
- * Hai loại bước, chỉ giữa trạm u và một láng giềng gần v của nó (cũng là trạm), |vị trí u − vị trí v| ≤ L:
- *   - 2-opt:  đảo đoạn giữa u và v để u, v đứng cạnh nhau;
- *   - Or-opt: chuyển đoạn 1–3 trạm có u ở một đầu tới ngay trước hoặc ngay sau v, giữ hoặc đảo chiều.
- * Mỗi bước chỉ đổi một cửa sổ vị trí lo..hi, nên chỉ cần tính lại thời gian các chặng lo..hi+1 (O(cửa sổ)).
- * Nhận bước đầu tiên làm T giảm hơn 1e-7. Các trạm quanh chỗ vừa đổi được đưa lại vào hàng đợi. */
-struct LSStats { long long oropt = 0, twoopt = 0, evals = 0; double gain_T = 0; };
-// Gọi sau mỗi bước được nhận, khi Wb/legT/T vừa được cập nhật dần (tests/check_main.cpp dùng để so với
-// giá trị tính lại từ đầu). nullptr = không gọi.
-using StepHook = void (*)(const Route&);
-
-// Thời gian các chặng lo..hi+1 nếu vị trí lo..hi chứa seq[0..hi−lo] (A[lo−1] và A[hi+1] giữ nguyên).
-static double window_time(const Route& R, int lo, int hi, const int* seq) {
-    long long w = R.Wb[lo];
-    int prev = R.A[lo - 1];
-    double t = 0;
-    for (int q = 0; q <= hi - lo; ++q) {
-        int u = seq[q];
-        t += distance(prev, u) / speed(w);
-        w += R.wst[u]; prev = u;
-    }
-    t += distance(prev, R.A[hi + 1]) / speed(w);
-    return t;
-}
-static double current_window_time(const Route& R, int lo, int hi) {
-    double t = 0;
-    for (int k = lo; k <= hi + 1; ++k) t += R.legT[k];
-    return t;
-}
-static void apply_window(Route& R, int lo, int hi, const int* seq) {
-    for (int q = 0; q <= hi - lo; ++q) { R.A[lo + q] = seq[q]; R.pos[seq[q]] = lo + q; }
-    long long w = R.Wb[lo];
-    for (int k = lo; k <= hi + 1; ++k) {
-        R.Wb[k] = w;
-        R.legT[k] = distance(R.A[k - 1], R.A[k]) / speed(w);
-        w += R.wst[R.A[k]];
-    }
 }
 
 struct RouteLS {
@@ -117,335 +56,366 @@ struct RouteLS {
     const int K, L, m;
     LSStats& st;
     StepHook after_step;
-    vector<int> buf;              // cửa sổ mới đang thử
-    vector<char> queued;          // thành phố → đang trong hàng đợi
+    vector<int> buf;
+    vector<char> queued;
     deque<int> q;
-
-    RouteLS(Route& R_, int (*knn_)[MAX_KN], int K_, int L_, LSStats& st_, StepHook after_step_)
-        : R(R_), knn(knn_), K(K_), L(L_), m(R_.m()), st(st_), after_step(after_step_), buf(2 * L_ + 8), queued(nCities + 1, 0) {
-        for (int k = 1; k <= m; ++k) { q.push_back(R.A[k]); queued[R.A[k]] = 1; }
+    // Fenwick trees over legs 1..m+1: leg lengths (integers: exact) and leg times (doubles: rebuilt every 256 accepts,
+    // the bound keeps a margin for the rounding drift).
+    vector<long long> fd; vector<double> ft; long long accepts = 0;
+    double margin = 0;
+    void f_add(int k, long long dd, double dt) { for (int j = k; j <= m + 1; j += j & -j) fd[j] += dd, ft[j] += dt; }
+    long long fd_sum(int k) const { long long r = 0; for (int j = k; j > 0; j -= j & -j) r += fd[j]; return r; }
+    double ft_sum(int k) const { double r = 0; for (int j = k; j > 0; j -= j & -j) r += ft[j]; return r; }
+    long long inner(int a, int b) const { return b > a ? fd_sum(b) - fd_sum(a) : 0; }   // Σ d of legs a+1..b
+    void f_build() {
+        fd.assign(m + 2, 0); ft.assign(m + 2, 0.0);
+        for (int k = 1; k <= m + 1; ++k) f_add(k, distance(R.A[k - 1], R.A[k]), R.legT[k]);
+        margin = 1e-6 + 1e-9 * R.T;
+    }
+    // false if the window lo..hi with new length D (first leg d1 at weight Wb[lo], last leg d2 at Wb[hi+1], legs in
+    // between at least as heavy as Wb[lo]) cannot beat the current window time
+    bool may_improve(int lo, int hi, long long D, long long d1, long long d2) {
+        if (!ls_filter) return true;
+        const double lb = (double)(D - d2) / speed(R.Wb[lo]) + (double)d2 / speed(R.Wb[hi + 1]);
+        (void)d1;
+        if (lb - (ft_sum(hi + 1) - ft_sum(lo - 1)) > margin) { st.filtered++; return false; }
+        return true;
     }
 
-    void push(int k) {
-        if (k >= 1 && k <= m && !queued[R.A[k]]) { queued[R.A[k]] = 1; q.push_back(R.A[k]); }
+    RouteLS(Route& R_, int (*knn_)[MAX_KN], int K_, int L_, LSStats& st_, StepHook h)
+        : R(R_), knn(knn_), K(K_), L(L_), m(R_.m()), st(st_), after_step(h), buf(2 * L_ + 8), queued(nCities + 1, 0) {
+        for (int k = 1; k <= m; ++k) q.push_back(R.A[k]), queued[R.A[k]] = 1;
+        if (ls_filter) f_build();
     }
-
-    // Thay vị trí lo..hi bằng buf nếu T giảm hơn 1e-7.
+    void push(int k) { if (k >= 1 && k <= m && !queued[R.A[k]]) queued[R.A[k]] = 1, q.push_back(R.A[k]); }
+    // positions lo..hi := buf if T drops by more than 1e-7 (only legs lo..hi+1 change)
     bool accept_if_faster(int lo, int hi, long long& counter) {
         st.evals++;
-        const double d = window_time(R, lo, hi, buf.data()) - current_window_time(R, lo, hi);
+        long long w = R.Wb[lo];
+        int prev = R.A[lo - 1];
+        double t = 0;
+        for (int q2 = 0; q2 <= hi - lo; ++q2) t += distance(prev, buf[q2]) / speed(w), w += R.wst[buf[q2]], prev = buf[q2];
+        t += distance(prev, R.A[hi + 1]) / speed(w);
+        const double d = t - accumulate(&R.legT[lo], &R.legT[hi + 1] + 1, 0.0);
         if (!(d < -1e-7)) return false;
-        apply_window(R, lo, hi, buf.data()); R.T += d; st.gain_T -= d; counter++;
+        for (int q2 = 0; q2 <= hi - lo; ++q2) R.A[lo + q2] = buf[q2], R.pos[buf[q2]] = lo + q2;
+        w = R.Wb[lo];
+        for (int k = lo; k <= hi + 1; ++k) {
+            const long long dk = distance(R.A[k - 1], R.A[k]);
+            const double tk = dk / speed(w);
+            if (ls_filter) f_add(k, dk - fd_sum(k) + fd_sum(k - 1), tk - R.legT[k]);
+            R.Wb[k] = w, R.legT[k] = tk, w += R.wst[R.A[k]];
+        }
+        R.T += d; counter++;
+        if (ls_filter && (++accepts & 255) == 0) f_build();
         if (after_step) after_step(R);
         push(lo - 1); push(lo); push(hi); push(hi + 1);
         return true;
     }
-
-    // u ở vị trí i, v ở vị trí p. Đảo đoạn giữa hai trạm: ... u | A[i+1] .. v | ...  →  ... u v .. A[i+1] ...
-    // (hoặc đối xứng khi v đứng trước u).
-    bool try_two_opt(int i, int p) {
-        int lo, hi;
-        if (p > i) { lo = i + 1; hi = p; }
-        else       { lo = p; hi = i - 1; }
+    bool try_two_opt(int i, int p) {   // reverse the stations between u (at i) and v (at p)
+        const int lo = p > i ? i + 1 : p, hi = p > i ? p : i - 1;
         if (hi <= lo) return false;
+        if (ls_filter) {
+            const long long d1 = distance(R.A[lo - 1], R.A[hi]), d2 = distance(R.A[lo], R.A[hi + 1]);
+            if (!may_improve(lo, hi, d1 + inner(lo, hi) + d2, d1, d2)) return false;
+        }
         for (int k = 0; k <= hi - lo; ++k) buf[k] = R.A[hi - k];
         return accept_if_faster(lo, hi, st.twoopt);
     }
-
-    // Đoạn [s, s+len−1] có u ở một đầu, chèn vào giữa A[j] và A[j+1] với j = p hoặc p − 1 (sau / trước v).
-    bool try_or_opt(int u, int i, int p) {
+    bool try_or_opt(int u, int i, int p) {   // move 1-3 stations ending at u right after / before v, kept or reversed
         for (int len = 1; len <= 3; ++len)
             for (int side = 0; side < 2; ++side) {
                 const int s = side == 0 ? i : i - len + 1;
-                if (s < 1 || s + len - 1 > m) continue;
-                if (p >= s && p <= s + len - 1) continue;
-                for (int where = 0; where < 2; ++where) {
-                    const int j = where == 0 ? p : p - 1;
+                if (s < 1 || s + len - 1 > m || (p >= s && p <= s + len - 1)) continue;
+                for (int j : {p, p - 1}) {
                     if (j >= s - 1 && j <= s + len - 1) continue;
-                    for (int rev = 0; rev < 2; ++rev) {
-                        if (len == 1 && rev) continue;
+                    for (int rev = 0; rev < (len == 1 ? 1 : 2); ++rev) {
                         auto seg = [&](int k) { return rev ? R.A[s + len - 1 - k] : R.A[s + k]; };
-                        int lo, hi, n2 = 0;
-                        if (j >= s + len) {                  // chuyển đoạn về sau
-                            lo = s; hi = j;
-                            for (int k = s + len; k <= j; ++k) buf[n2++] = R.A[k];
-                            for (int k = 0; k < len; ++k) buf[n2++] = seg(k);
-                        } else {                             // chuyển đoạn về trước (j < s − 1)
-                            lo = j + 1; hi = s + len - 1;
-                            for (int k = 0; k < len; ++k) buf[n2++] = seg(k);
-                            for (int k = j + 1; k <= s - 1; ++k) buf[n2++] = R.A[k];
-                        }
+                        int n2 = 0;
+                        const bool later = j >= s + len;
+                        const int lo = later ? s : j + 1, hi = later ? j : s + len - 1;
                         if (hi - lo > L) continue;
-                        if (accept_if_faster(lo, hi, st.oropt)) {
-                            push(R.pos[u] - 1); push(R.pos[u] + 1);
-                            return true;
+                        if (ls_filter) {   // window = two runs of the old route: [s+len..j] + seg, or seg + [j+1..s-1]
+                            const long long sg = inner(s, s + len - 1), a = seg(0), b = seg(len - 1);
+                            long long D, d1, d2;
+                            if (later) d1 = distance(R.A[s - 1], R.A[s + len]), d2 = distance(b, R.A[j + 1]),
+                                       D = d1 + inner(s + len, j) + distance(R.A[j], a) + sg + d2;
+                            else d1 = distance(R.A[j], a), d2 = distance(R.A[s - 1], R.A[s + len]),
+                                 D = d1 + sg + distance(b, R.A[j + 1]) + inner(j + 1, s - 1) + d2;
+                            if (!may_improve(lo, hi, D, d1, d2)) continue;
                         }
+                        if (later) for (int k = s + len; k <= j; ++k) buf[n2++] = R.A[k];
+                        for (int k = 0; k < len; ++k) buf[n2++] = seg(k);
+                        if (!later) for (int k = j + 1; k <= s - 1; ++k) buf[n2++] = R.A[k];
+                        if (accept_if_faster(lo, hi, st.oropt)) { push(R.pos[u] - 1); push(R.pos[u] + 1); return true; }
                     }
                 }
             }
         return false;
     }
-
-    void run(double time_budget_s) {
-        const auto t_start = chrono::steady_clock::now();
-        long long iter = 0;
-        while (!q.empty()) {
-            if ((++iter & 1023) == 0 &&
-                chrono::duration<double>(chrono::steady_clock::now() - t_start).count() > time_budget_s) break;
-            const int u = q.front(); q.pop_front(); queued[u] = 0;
-            const int i = R.pos[u];
+    void run(double budget_s) {
+        const auto t0 = chrono::steady_clock::now();
+        for (long long iter = 0; !q.empty(); ) {
+            if ((++iter & 1023) == 0 && chrono::duration<double>(chrono::steady_clock::now() - t0).count() > budget_s) break;
+            const int u = q.front(), i = R.pos[u];
+            q.pop_front(); queued[u] = 0;
             if (i < 1 || i > m) continue;
             bool improved = false;
             for (int c = 0; c < K && !improved; ++c) {
                 const int p = R.pos[knn[u][c]];
-                if (p < 1 || p > m || p == i || abs(p - i) > L) continue;
-                improved = try_two_opt(i, p) || try_or_opt(u, i, p);
+                if (p >= 1 && p <= m && p != i && abs(p - i) <= L) improved = try_two_opt(i, p) || try_or_opt(u, i, p);
             }
             if (improved) push(R.pos[u]);
         }
     }
 };
 
-void route_ls(Route& R, int (*knn)[MAX_KN], int K, int L, LSStats& st, double time_budget_s,
-              StepHook after_step = nullptr) {
+void route_ls(Route& R, int (*knn)[MAX_KN], int K, int L, LSStats& st, double budget_s, StepHook after_step = nullptr) {
     rebuild(R);
-    RouteLS(R, knn, K, L, st, after_step).run(time_budget_s);
+    RouteLS(R, knn, K, L, st, after_step).run(budget_s);
     rebuild(R);
 }
 
-/* ==== (B) Nhặt thêm đồ ở các thành phố đang ghé ================================================
- * Mỗi vòng: xếp các món chưa nhặt theo p / (G[k]·w) (giá trị trên thời gian tăng ước lượng), lấy một lô
- * theo thứ tự đó cho đến khi thời gian tăng ước lượng chạm nửa thời gian dư, nhặt cả lô rồi tính lại chính
- * xác. Nếu hỏng: tìm nhị phân tiền tố dài nhất của lô vẫn khả thi; nếu cả món đầu cũng hỏng thì thử từng món
- * một theo thứ tự (tối đa 2000 món). Dừng khi hết thời gian dư, hết sức chứa hoặc không nhặt được gì. */
-struct RefillStats { long long items_added = 0, cities_added = 0, rollbacks = 0, rebuilds = 0, lambda_relax = 0; long long dP_items = 0, dP_cities = 0; };
-
-static void set_picked(Route& R, int j, bool on) {
-    const int u = cityIdToNodeIdx[items[j].city];
-    R.picked[j] = on; const long long s = on ? 1 : -1;
-    R.wst[u] += s * items[j].weight; R.pst[u] += s * items[j].profit;
-}
 static void set_picked(Route& R, const vector<int>& js, int cnt, bool on) {
-    for (int b = 0; b < cnt; ++b) set_picked(R, js[b], on);
-}
-
-// (−điểm, món) của mọi món chưa nhặt ở thành phố trên lộ trình, còn vừa sức chứa; tốt nhất trước.
-static vector<pair<double, int>> item_candidates(const Route& R, long long cap_left) {
-    vector<pair<double, int>> cand;
-    const int n = (int)R.A.size();
-    for (int k = 0; k < n; ++k) {
-        int u = R.A[k];
-        for (int t = cityItemStart[u]; t < cityItemStart[u + 1]; ++t) {
-            int j = itemsByCity[t];
-            if (R.picked[j] || items[j].weight > cap_left) continue;
-            double g = R.G[k] * items[j].weight;
-            double sc = g <= 0 ? 1e300 : items[j].profit / g;
-            cand.push_back({-sc, j});
-        }
+    for (int b = 0; b < cnt; ++b) {
+        const int j = js[b], u = cityIdToNodeIdx[items[j].city];
+        const long long s = on ? 1 : -1;
+        R.picked[j] = on; R.wst[u] += s * items[j].weight; R.pst[u] += s * items[j].profit;
     }
-    sort(cand.begin(), cand.end());
-    return cand;
 }
-
-// Lô món: thời gian tăng ước lượng (G cũ, cận dưới) dừng ở nửa thời gian dư, luôn lấy ít nhất một món nếu được.
-static vector<int> item_batch(const Route& R, const vector<pair<double, int>>& cand, double slack, long long cap_left) {
-    vector<int> batch; double est = 0; long long wadd = 0;
-    for (auto& [ns, j] : cand) {
-        int u = cityIdToNodeIdx[items[j].city];
-        double dt = R.G[R.pos[u]] * items[j].weight;
-        if (wadd + items[j].weight > cap_left) continue;
-        if (est + dt > 0.5 * slack && !batch.empty()) break;
-        if (est + dt > slack) continue;
-        batch.push_back(j); est += dt; wadd += items[j].weight;
-    }
-    return batch;
-}
-
-// Thử từng món theo thứ tự, nhận món đầu tiên còn khả thi.
-static bool add_first_item_that_fits(Route& R, const vector<pair<double, int>>& cand, RefillStats& st) {
-    for (size_t b = 0; b < min<size_t>(cand.size(), 2000); ++b) {
-        const int j = cand[b].second;
-        if (R.picked[j]) continue;
-        set_picked(R, j, true); rebuild(R); st.rebuilds++;
-        if (feasible(R)) { st.items_added++; return true; }
-        set_picked(R, j, false);
-    }
-    return false;
+static bool feasible_with(Route& R, const vector<int>& js, int cnt) {   // picks js[0..cnt), rebuilds, tests, undoes
+    set_picked(R, js, cnt, true); rebuild(R);
+    const bool ok = feasible(R);
+    set_picked(R, js, cnt, false);
+    return ok;
 }
 
 void refill_items(Route& R, RefillStats& st) {
-    rebuild(R); st.rebuilds++;
+    rebuild(R);
     const long long P0 = R.P;
     for (int round = 0; round < 200; ++round) {
         const double slack = maxTime - SAFETY - R.T;
         const long long cap_left = capacity - R.W;
         if (slack <= 0 || cap_left <= 0) break;
-        const vector<pair<double, int>> cand = item_candidates(R, cap_left);
+        vector<pair<double, int>> cand;   // (−p / (G w), item), unpicked items at route cities, best first
+        for (int k = 0; k < (int)R.A.size(); ++k)
+            for (int t = cityItemStart[R.A[k]]; t < cityItemStart[R.A[k] + 1]; ++t) {
+                const int j = itemsByCity[t];
+                if (R.picked[j] || items[j].weight > cap_left) continue;
+                const double g = R.G[k] * items[j].weight;
+                cand.push_back({-(g <= 0 ? 1e300 : items[j].profit / g), j});
+            }
         if (cand.empty()) break;
-        const vector<int> batch = item_batch(R, cand, slack, cap_left);
+        sort(cand.begin(), cand.end());
+        vector<int> batch;   // estimated extra time up to half the slack
+        double est = 0;
+        long long wadd = 0;
+        for (auto& [ns, j] : cand) {
+            const double dt = R.G[R.pos[cityIdToNodeIdx[items[j].city]]] * items[j].weight;
+            if (wadd + items[j].weight > cap_left) continue;
+            if (est + dt > 0.5 * slack && !batch.empty()) break;
+            if (est + dt > slack) continue;
+            batch.push_back(j); est += dt; wadd += items[j].weight;
+        }
         if (batch.empty()) break;
         const int nb = (int)batch.size();
-        set_picked(R, batch, nb, true); rebuild(R); st.rebuilds++;
-        if (feasible(R)) { st.items_added += nb; continue; }
-
-        st.rollbacks++;
-        set_picked(R, batch, nb, false);
-        const int keep = largest_fitting_prefix(nb, [&](int cnt) {
-            set_picked(R, batch, cnt, true); rebuild(R); st.rebuilds++;
-            const bool ok = feasible(R);
-            set_picked(R, batch, cnt, false);
-            return ok;
-        });
-        set_picked(R, batch, keep, true); rebuild(R); st.rebuilds++;
+        int keep = feasible_with(R, batch, nb) ? nb : largest_fitting_prefix(nb, [&](int c) { return feasible_with(R, batch, c); });
+        set_picked(R, batch, keep, true); rebuild(R);
         st.items_added += keep;
-        if (keep == 0) {
-            const bool any = add_first_item_that_fits(R, cand, st);
-            rebuild(R); st.rebuilds++;
+        if (keep == 0) {   // one by one, first 2000 candidates
+            bool any = false;
+            for (size_t b = 0; b < min<size_t>(cand.size(), 2000) && !any; ++b) {
+                const vector<int> one{cand[b].second};
+                if (!R.picked[one[0]] && feasible_with(R, one, 1)) set_picked(R, one, 1, true), any = true, st.items_added++;
+            }
+            rebuild(R);
             if (!any) break;
         }
     }
     st.dP_items += R.P - P0;
 }
 
-/* ==== (C) Ghé thêm thành phố mới ===============================================================
- * λ = "giá" của một đơn vị thời gian = phân vị 5 % của p / (G·w) trên các món đang nhặt.
- * Ứng viên: thành phố c chưa ghé, là láng giềng gần của một thành phố trên lộ trình. Chèn c vào khe rẻ nhất
- * cạnh các láng giềng của nó (thời gian đi vòng det / v), nhặt các món ở c có p ≥ λ·G·w, và giữ c nếu
- * giá trị lớn hơn λ × thời gian tăng ước lượng. Xếp theo giá trị / thời gian, chọn một lô (mỗi khe một
- * thành phố) đến nửa thời gian dư, chèn cả lô rồi tìm nhị phân tiền tố khả thi như (B).
- * Không ứng viên nào hoặc không giữ được gì mà thời gian dư còn > 1e-4·maxTime: giảm λ một nửa (tối đa 8 lần). */
-struct CityInsert {
-    double ratio;             // giá trị / thời gian tăng ước lượng
-    int c, k;                 // thành phố, chèn ngay trước A[k]
-    vector<int> its;          // các món nhặt ở c
-    long long w, p;           // tổng cân nặng, tổng giá trị của its
-};
+struct CityInsert { double ratio; int c, k; vector<int> its; long long w, p; };   // city c before A[k], items its
 
-// λ ban đầu. Không có món nào với G > 0 (ví dụ ν = 0, vmin = vmax) thì λ = 0: chỉ xét giá trị / thời gian đi vòng.
-static double initial_lambda(const Route& R) {
-    vector<double> ratios;
-    for (int k = 1; k < (int)R.A.size() - 1; ++k) {
-        int u = R.A[k];
-        for (int t = cityItemStart[u]; t < cityItemStart[u + 1]; ++t) {
-            int j = itemsByCity[t];
-            if (R.picked[j] && R.G[k] > 0) ratios.push_back(items[j].profit / (items[j].weight * R.G[k]));
-        }
-    }
-    if (ratios.empty()) return 0;
-    nth_element(ratios.begin(), ratios.begin() + ratios.size() / 20, ratios.end());
-    return ratios[ratios.size() / 20];
-}
-
-// Ứng viên chèn thành phố, tốt nhất trước.
 static vector<CityInsert> city_candidates(const Route& R, int (*knn)[MAX_KN], int K, double lambda, long long cap_left) {
-    const int dest = (int)nCities - 1;
     vector<CityInsert> cand;
     vector<char> seen(nCities, 0);
-    for (int k = 1; k < (int)R.A.size(); ++k) {
-        int u = R.A[k];
+    for (int k = 1; k < (int)R.A.size(); ++k)
         for (int cc = 0; cc < K; ++cc) {
-            int c = knn[u][cc];
-            if (c == 0 || c == dest || R.pos[c] >= 0 || seen[c]) continue;
+            const int c = knn[R.A[k]][cc];
+            if (c == 0 || c == nCities - 1 || R.pos[c] >= 0 || seen[c]) continue;
             seen[c] = 1;
-            // khe rẻ nhất trong các khe kề láng giềng của c đang có trên lộ trình
-            double best_cost = 1e300; int best_k = -1;
-            for (int c2 = 0; c2 < K; ++c2) {
-                int x = knn[c][c2]; int px = R.pos[x];
+            double best_cost = 1e300;
+            int best_k = -1;
+            for (int c2 = 0; c2 < K; ++c2) {   // cheapest slot next to a neighbour of c on the route
+                const int px = R.pos[knn[c][c2]];
                 if (px < 0) continue;
-                for (int kk : {px, px + 1}) {          // chèn ngay trước A[kk]
+                for (int kk : {px, px + 1}) {
                     if (kk < 1 || kk >= (int)R.A.size()) continue;
-                    double det = distance(R.A[kk - 1], c) + distance(c, R.A[kk]) - distance(R.A[kk - 1], R.A[kk]);
-                    double cost = det / speed(R.Wb[kk]);
-                    if (cost < best_cost) { best_cost = cost; best_k = kk; }
+                    const double cost = (distance(R.A[kk - 1], c) + distance(c, R.A[kk]) - distance(R.A[kk - 1], R.A[kk])) / speed(R.Wb[kk]);
+                    if (cost < best_cost) best_cost = cost, best_k = kk;
                 }
             }
             if (best_k < 0) continue;
-            double g = R.G[best_k - 1];                 // cân nặng nhặt ở c đi trên các chặng sau nó
+            const double g = R.G[best_k - 1];
             CityInsert in{0, c, best_k, {}, 0, 0};
             vector<pair<double, int>> its;
-            for (int t = cityItemStart[c]; t < cityItemStart[c + 1]; ++t) {
-                int j = itemsByCity[t];
-                its.push_back({-(double)items[j].profit / items[j].weight, j});
-            }
+            for (int t = cityItemStart[c]; t < cityItemStart[c + 1]; ++t) its.push_back({-(double)items[itemsByCity[t]].profit / items[itemsByCity[t]].weight, itemsByCity[t]});
             sort(its.begin(), its.end());
             for (auto& [r, j] : its)
-                if (items[j].profit >= lambda * items[j].weight * g && in.w + items[j].weight <= cap_left) {
-                    in.its.push_back(j); in.w += items[j].weight; in.p += items[j].profit;
-                }
-            if (in.its.empty()) continue;
-            double tcost = best_cost + in.w * g;
-            if (in.p - lambda * tcost <= 0) continue;
+                if (items[j].profit >= lambda * items[j].weight * g && in.w + items[j].weight <= cap_left)
+                    in.its.push_back(j), in.w += items[j].weight, in.p += items[j].profit;
+            const double tcost = best_cost + in.w * g;
+            if (in.its.empty() || in.p - lambda * tcost <= 0) continue;
             in.ratio = in.p / max(tcost, 1e-12);
             cand.push_back(move(in));
         }
-    }
     sort(cand.begin(), cand.end(), [](const CityInsert& a, const CityInsert& b) { return a.ratio > b.ratio; });
     return cand;
 }
 
-// Lô ứng viên (chỉ số trong cand): mỗi khe nhiều nhất một thành phố, dừng ở nửa thời gian dư.
-static vector<int> city_batch(const Route& R, const vector<CityInsert>& cand, double slack, long long cap_left) {
-    vector<int> batch; vector<char> gapused(R.A.size() + 1, 0);
-    double est = 0; long long wadd = 0;
-    for (int b = 0; b < (int)cand.size(); ++b) {
-        auto& in = cand[b];
-        if (gapused[in.k] || wadd + in.w > cap_left) continue;
-        double dt = in.p / in.ratio;
-        if (est + dt > 0.5 * slack && !batch.empty()) break;
-        if (est + dt > slack) continue;
-        batch.push_back(b); gapused[in.k] = 1; est += dt; wadd += in.w;
-    }
-    return batch;
-}
-
-// Lộ trình = baseA với cnt ứng viên đầu của lô đã chèn (bỏ mọi ứng viên của lần thử trước).
-static void insert_cities(Route& R, const vector<int>& baseA, const vector<CityInsert>& cand,
-                          const vector<int>& batch, int cnt, RefillStats& st) {
-    for (int b : batch) { auto& in = cand[b]; for (int j : in.its) R.picked[j] = 0; R.wst[in.c] = 0; R.pst[in.c] = 0; R.pos[in.c] = -1; }
+// route = baseA with the first cnt candidates of the batch inserted (undoing any previous trial)
+static void insert_cities(Route& R, const vector<int>& baseA, const vector<CityInsert>& cand, const vector<int>& batch, int cnt) {
+    for (int b : batch) { for (int j : cand[b].its) R.picked[j] = 0; R.wst[cand[b].c] = R.pst[cand[b].c] = 0; R.pos[cand[b].c] = -1; }
     vector<int> at(baseA.size() + 1, -1);
     for (int q = 0; q < cnt; ++q) at[cand[batch[q]].k] = cand[batch[q]].c;
     R.A.clear();
     for (int k = 0; k < (int)baseA.size(); ++k) { if (at[k] >= 0) R.A.push_back(at[k]); R.A.push_back(baseA[k]); }
     for (int q = 0; q < cnt; ++q) {
-        auto& in = cand[batch[q]];
+        const CityInsert& in = cand[batch[q]];
         for (int j : in.its) R.picked[j] = 1;
         R.wst[in.c] = in.w; R.pst[in.c] = in.p;
     }
-    rebuild(R); st.rebuilds++;
+    rebuild(R);
 }
 
 void refill_cities(Route& R, int (*knn)[MAX_KN], int K, RefillStats& st) {
-    rebuild(R); st.rebuilds++;
+    rebuild(R);
     const long long P0 = R.P;
-    double lambda = initial_lambda(R);
-    int relax = 0;
-    for (int round = 0; round < 400; ++round) {
+    double lambda = 0;   // 5 % quantile of p / (G w) over picked items (0 if no G > 0)
+    vector<double> ratios;
+    for (int k = 1; k < (int)R.A.size() - 1; ++k)
+        for (int t = cityItemStart[R.A[k]]; t < cityItemStart[R.A[k] + 1]; ++t) {
+            const int j = itemsByCity[t];
+            if (R.picked[j] && R.G[k] > 0) ratios.push_back(items[j].profit / (items[j].weight * R.G[k]));
+        }
+    if (!ratios.empty()) nth_element(ratios.begin(), ratios.begin() + ratios.size() / 20, ratios.end()), lambda = ratios[ratios.size() / 20];
+    for (int round = 0, relax = 0; round < 400; ++round) {
         const double slack = maxTime - SAFETY - R.T;
         const long long cap_left = capacity - R.W;
         if (slack <= 0 || cap_left <= 0) break;
-        // còn thời gian dư mà không thêm được gì: hạ λ rồi thử lại
-        auto relax_lambda = [&]() {
-            if (slack > 1e-4 * maxTime && relax < 8) { lambda *= 0.5; relax++; return true; }
-            return false;
-        };
+        auto relax_lambda = [&] { return slack > 1e-4 * maxTime && relax < 8 ? (lambda *= 0.5, ++relax, true) : false; };
         const vector<CityInsert> cand = city_candidates(R, knn, K, lambda, cap_left);
         if (cand.empty()) { if (relax_lambda()) continue; break; }
-        const vector<int> batch = city_batch(R, cand, slack, cap_left);
+        vector<int> batch;   // one city per slot, estimated time up to half the slack
+        vector<char> gapused(R.A.size() + 1, 0);
+        double est = 0;
+        long long wadd = 0;
+        for (int b = 0; b < (int)cand.size(); ++b) {
+            const CityInsert& in = cand[b];
+            if (gapused[in.k] || wadd + in.w > cap_left) continue;
+            const double dt = in.p / in.ratio;
+            if (est + dt > 0.5 * slack && !batch.empty()) break;
+            if (est + dt > slack) continue;
+            batch.push_back(b); gapused[in.k] = 1; est += dt; wadd += in.w;
+        }
         if (batch.empty()) break;
         const vector<int> baseA = R.A;
         const int nb = (int)batch.size();
-        insert_cities(R, baseA, cand, batch, nb, st);
+        insert_cities(R, baseA, cand, batch, nb);
         int kept = nb;
         if (!feasible(R)) {
-            st.rollbacks++;
-            kept = largest_fitting_prefix(nb, [&](int cnt) { insert_cities(R, baseA, cand, batch, cnt, st); return feasible(R); });
-            insert_cities(R, baseA, cand, batch, kept, st);
+            kept = largest_fitting_prefix(nb, [&](int cnt) { insert_cities(R, baseA, cand, batch, cnt); return feasible(R); });
+            insert_cities(R, baseA, cand, batch, kept);
         }
         st.cities_added += kept;
         if (kept == 0) { if (relax_lambda()) continue; break; }
     }
-    st.lambda_relax += relax;
     st.dP_cities += R.P - P0;
 }
 
+// ---- refill (iii): exchanges that keep the route full (docs/1312report.md, level 2) ----
+struct SwapStats { long long swaps = 0, swap_checks = 0, drops = 0, drop_trials = 0, dP_swap = 0, dP_drop = 0; };
+
+// (iii-a) 1-1 item swap at route cities: drop picked j_out, take unpicked j_in with p_in > p_out. Value of an item
+// = p / (w·G/slack_frac + w/cap_frac) (resources weighted by how scarce they are); in-items best value first, for
+// each the out-item of least profit whose estimated release (w, G·w) covers the need; exact check by rebuild.
+void swap_items(Route& R, SwapStats& st, int max_checks = 4000, double budget_s = 1e30) {
+    const auto t0 = chrono::steady_clock::now();
+    auto over = [&] { return chrono::duration<double>(chrono::steady_clock::now() - t0).count() > budget_s; };
+    rebuild(R);
+    const long long P0 = R.P;
+    for (int round = 0; round < 1000 && st.swap_checks < max_checks && !over(); ++round) {
+        const double slack = max(0.0, maxTime - SAFETY - R.T);
+        const long long cap_left = capacity - R.W;
+        const double a = 1.0 / (slack / maxTime + 1e-6), b = 1.0 / ((double)cap_left / capacity + 1e-6);
+        auto value = [&](int j, int k) { return items[j].profit / (a * items[j].weight * R.G[k] / maxTime + b * (double)items[j].weight / capacity + 1e-300); };
+        vector<pair<double, int>> ins;            // (−value, item)
+        vector<pair<long long, int>> outs;        // (profit, item), cheapest first
+        for (int k = 0; k < (int)R.A.size(); ++k)
+            for (int t = cityItemStart[R.A[k]]; t < cityItemStart[R.A[k] + 1]; ++t) {
+                const int j = itemsByCity[t];
+                if (R.picked[j]) outs.push_back({items[j].profit, j});
+                else if (items[j].weight <= capacity) ins.push_back({-value(j, k), j});
+            }
+        if (ins.empty() || outs.empty()) break;
+        sort(outs.begin(), outs.end());
+        const size_t n_in = min<size_t>(ins.size(), 3000);
+        partial_sort(ins.begin(), ins.begin() + n_in, ins.end());
+        bool done = false;
+        for (size_t x = 0; x < n_in && !done && st.swap_checks < max_checks && !((x & 63) == 63 && over()); ++x) {
+            const int ji = ins[x].second;
+            const double gi = R.G[R.pos[cityIdToNodeIdx[items[ji].city]]] * items[ji].weight;
+            const long long w_need = items[ji].weight - cap_left;
+            int tried = 0;
+            for (auto& [po, jo] : outs) {
+                if (po >= items[ji].profit) break;
+                if (items[jo].weight < w_need) continue;
+                if (gi - R.G[R.pos[cityIdToNodeIdx[items[jo].city]]] * items[jo].weight > slack) continue;
+                ++st.swap_checks;
+                const vector<int> one_out{jo}, one_in{ji};
+                set_picked(R, one_out, 1, false); set_picked(R, one_in, 1, true); rebuild(R);
+                if (feasible(R)) { st.swaps++; st.dP_swap += items[ji].profit - po; done = true; break; }
+                set_picked(R, one_in, 1, false); set_picked(R, one_out, 1, true); rebuild(R);
+                if (++tried >= 3 || st.swap_checks >= max_checks) break;
+            }
+        }
+        if (!done) break;
+    }
+    rebuild(R);
+    (void)P0;
+}
+
+// (iii-b) drop a weak station (least profit per time saved), refill the slack with refill_items/refill_cities;
+// kept only if the profit rises. trials = stations tried in total.
+void drop_stations(Route& R, int (*knn)[MAX_KN], int K, SwapStats& st, int trials = 20, double budget_s = 1e30) {
+    const auto t0 = chrono::steady_clock::now();
+    rebuild(R);
+    vector<int> tried_city(nCities + 1, 0);
+    for (int t = 0; t < trials && chrono::duration<double>(chrono::steady_clock::now() - t0).count() <= budget_s; ++t) {
+        const int n = (int)R.A.size();
+        if (n <= 3) break;
+        int best_k = -1;
+        double best_r = 1e300;
+        for (int k = 1; k < n - 1; ++k) {
+            if (tried_city[R.A[k]]) continue;
+            const double saved = R.legT[k] + R.legT[k + 1] - distance(R.A[k - 1], R.A[k + 1]) / speed(R.Wb[k]) + R.G[k] * R.wst[R.A[k]];
+            const double r = R.pst[R.A[k]] / max(saved, 1e-12);
+            if (r < best_r) best_r = r, best_k = k;
+        }
+        if (best_k < 0) break;
+        const int u = R.A[best_k];
+        tried_city[u] = 1;
+        ++st.drop_trials;
+        Route C = R;
+        for (int q = cityItemStart[u]; q < cityItemStart[u + 1]; ++q) C.picked[itemsByCity[q]] = 0;
+        C.wst[u] = C.pst[u] = 0; C.pos[u] = -1;
+        C.A.erase(C.A.begin() + best_k);
+        rebuild(C);
+        RefillStats rf;
+        refill_items(C, rf); refill_cities(C, knn, K, rf); refill_items(C, rf);
+        if (C.P > R.P && feasible(C)) { st.drops++; st.dP_drop += C.P - R.P; R = move(C); }
+    }
+    rebuild(R);
+}
 }  // namespace sls

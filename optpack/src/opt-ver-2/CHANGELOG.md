@@ -78,7 +78,7 @@ Các cờ dòng lệnh đã xóa vẫn được **chấp nhận nếu mang giá 
 | §2.5 tham số dòng lệnh | giá trị âm được đọc (chỉ `--...` mới là option); thiếu hoặc sai giá trị báo lỗi thay vì `terminate`; kiểm phạm vi `rwt-*`, `polish-*`, `prepack`, `ft`, `max-generations`, `alpha/beta` | không |
 | D6 mặc định `--rwt-adapt 0.05` mâu thuẫn quyết định tạm dừng RWT-B (E9) | mặc định 0 | chạy **không** truyền `--rwt-adapt` giờ tắt RWT-B (các deploy E9–E11 đều truyền tường minh) |
 
-Chưa sửa: §2.3 (hòa trong `grid_knn`), §2.4 (quicksort Lomuto trong `compute_upper_bound`), §2.2 (`errA` chọn tay).
+Chưa sửa: §2.3 (hòa trong `grid_knn`; hết lỗi từ lần rút gọn thứ 2, xem mục cuối), §2.4 (quicksort Lomuto trong `compute_upper_bound`), §2.2 (`errA` chọn tay).
 
 ## 2026-12-11: code dễ đọc, bước 1 `core/packing.cpp` (không đổi thuật toán)
 
@@ -206,3 +206,78 @@ Không đổi lời giải: golden 9/9 giống hệt sau mỗi bước. Bản tr
 - Số dòng: `main.cpp` + `core/` 2 992 → 2 710; `diagnostics/` 315 → 91; `tests/` 189 → 311; toàn bộ 4 708 → 4 299.
 - Kiểm: 0 cảnh báo `-Wall -Wextra -Wshadow` (`main.cpp`, `tests/check_main.cpp`, `tools/polish_main.cpp`, `tools/gapcert_main.cpp`).
 - Tốc độ (tag `optv2-last-ifdef` so với bản mới, chạy song song từng cặp, `--polish 0`, seed 1): pla33810 bsc 120 s: 219/229 so với 219/228 generation; pla85900 bsc 90 s: 43/56 so với 43/55. Cùng best objective. Chênh tối đa 1 generation, nhỏ hơn nhiễu giữa hai lượt (43 so với 56).
+
+## 2026-12-12: rút gọn code lần 2 (không đổi thuật toán)
+
+Không đổi lời giải: golden 9/9 (+ 6 cấu hình `--sds 0` / `--fastpath 0`) giống hệt bản trước (commit `0b31fe4`); `tests/check.sh` 13/13 run, 0 mismatch; `.sol.log` chỉ khác cột thời gian. 0 cảnh báo `-Wall -Wextra -Wshadow` (`main.cpp`, `tests/check_main.cpp`, `tools/polish_main.cpp`; cảnh báo `-Wuninitialized` ở `tools/gapcert_main.cpp:136` có từ trước).
+
+| Cũ | Mới |
+|---|---|
+| `grid_knn()` trong `core/instance.cpp`: lưới riêng, tìm theo vành, luật dừng `d_k ≤ r·cell` (hòa có thể sai, `conventional.md` §2.3) | lấy k phần tử đầu danh sách dự phòng 128 láng giềng của `NextGrid` (đã chính xác theo (d, id), luật dừng `d + 1 ≤ r·cell`); hàm chuyển sang `core/nextgrid.cpp`. So trực tiếp bản cũ với bản mới trên 14 instance (9 instance biên, eil51, pr107, pla7397, pla33810, pla85900), k = 16, 20, 100: 0 khác biệt. `ACOinit` dựng `nextGrid` trước kNN |
+| bảng tĩnh `g[MAX_CITIES][MAX_KN]` trong `build_knn`, `city_nn[][]` + `build_city_nn()` trong `core/two_opt.cpp` | đọc thẳng `nextGrid.backup` (bớt khoảng 69 MB BSS) |
+| `Component`, `componentList[]`, `build_components()`; `Ant::Memory`, `transition_score`; `State::restart()` | xóa (`componentList[i].id == i`, tọa độ không dùng) |
+| `Colony` 53 dòng (`initialize_ants`, `move_one_step`, `step`) | một hàm `ants_build_routes()` |
+| `Solver`: đồng hồ `high_resolution_clock` lặp 3 chỗ; 6 vector `pre_*` của `--prepack 1` | `ScopedTimer`; struct `Snapshot` (save/restore); `ls_run(State&)` bỏ tham số `ls_flag`; `init_upper_bound()` bỏ (UB tính một lần, tour NN dùng `solver.fitness`) |
+| `Pheromone::compute_total_information()` (rỗng), `deposit_pheromone_on_the_visited_arc` + `deposit_impl` | xóa; `Pheromone.deposit(i, j, val)`. Bay hơi và kẹp trail dùng hai lambda `evap`, `clamp` |
+| `g_pack_calls` | `pack_stats.calls` (luôn bằng nhau trong solver) |
+| `city_profit[]`, `city_weight[]` (instance.cpp, không ai đọc); `ub_swap2`; `LS_N`, `ls_init()` | xóa / `std::swap` / `nCities + 1` |
+| phần đầu `<output>.log`: 37 lời gọi `fprintf` | bảng (tên, giá trị), in `%-21s%s`; nội dung giống hệt từng byte |
+| `nextGrid.calls/hit_backup/...` (5 biến, lưu/khôi phục từng biến) | `nextGrid.st` (struct `Stats`) |
+
+- Số dòng: `main.cpp` + `core/` + `diagnostics/` 2 801 → 2 454; toàn bộ `.cpp` 4 299 → 3 953.
+- Tốc độ (bản trước so với bản mới, chạy xen kẽ, `--polish 0`, seed 10, cố định số generation, `loop_wall`): pla33810 bsc 30 gen: 19.79 / 9.57 s so với 13.95 / 11.74 s; pla85900 bsc 10 gen: 22.07 / 13.49 s so với 19.33 / 14.83 s. Máy bị nhiễu mạnh (cùng bản chênh tới 2 lần giữa hai lượt), nên chỉ kết luận được là không thấy chậm đi; muốn có số chắc chắn thì cần đo lại trên máy rảnh.
+
+## 2026-12-12: rút gọn cực đoan (lần 3; bỏ tùy chọn ablation, xóa gần hết chú thích)
+
+Lời giải không đổi: golden 9/9 giống hệt commit `0b31fe4`; `.sol` của G7 (polish) giống hệt; `tests/check.sh` 13/13 run, 0 mismatch; `tools/polish_main` cho `.sol` giống hệt bản cũ. 0 cảnh báo `-Wall -Wextra -Wshadow` (`main.cpp`, `tests/check_main.cpp`, hai tool).
+
+**Đã xóa (cố ý, theo yêu cầu):**
+
+| Thứ | Hệ quả |
+|---|---|
+| `--prepack` (và revert sau LS) | truyền `--prepack` giờ báo lỗi. Không LS (`--localsearch 0`) vẫn pack mỗi kiến một lần như trước |
+| `--sds 0`, `--fastpath 0` | cận Σd/s² và lối tắt "lấy hết" luôn bật. `golden.sh` bỏ 6 cấu hình kiểm hai công tắc này; `check_main` bỏ mục `sds` |
+| tùy chọn cũ được chấp nhận để script cũ chạy được (`--esaco 0`, `--rwt-* 0`, `--ft 0`, `--alpha3/4`, ...) và tùy chọn aco++ bị bỏ qua (`--tries`, `--q0`, `--mmas`, ...) | báo "Unknown option". Hỏng các script thí nghiệm cũ: `results/e2_std_pilot/remote_run.py`, `e5_surrogate/run_e5.py`, `e8_pilot/remote_run.py`, `e11_fixed_tour/remote_run.py`, `scripts/run_all_versions_pla33810.py`, `scripts/regress_optv2.sh` |
+| khối "LÀM GÌ / GỌI TỪ / ..." và chú thích giải thích trong code | mỗi file còn 1–3 dòng đầu; giải thích nằm ở `README.md`, `walkthrough.md`, `MAP.md` và commit `0b31fe4` |
+
+**Output đổi (chỉ phần đo / log):** `<output>.log` bỏ dòng `--prepack 0`; stdout bỏ dòng `[fp] mode=ON` và trường `sds=` của `[pack]`; stderr: `log_debug` gọn hơn, bỏ "Log started".
+
+**Gộp file:** `core/route.cpp`, `core/colony.cpp` → `core/ant.cpp`; `diagnostics/profiler.cpp` → `core/common.cpp`; `diagnostics/report.cpp` → `core/solver.cpp` (dòng `[prof]`) và `core/output.cpp` (báo cáo cuối run). Bỏ biến không dùng `name`, `knapsackType`, `edgeWeightType` (gapcert: `ceil2d = true`), `g_pol.last_dpct`, `trail_0`.
+
+- Số dòng: `main.cpp` + `core/` + `extensions/polish/` 3 025 → 1 722; toàn bộ `.cpp` 3 953 → 2 579.
+- Bản test cũ làm lệch dãy RNG của solver thêm một lần `greedy_pack` cho mỗi kiến (mục `sds` không trả `seed` về), nên số lần so sánh in ra của `check.sh` khác trước một chút; không phải solver đổi.
+
+## 2026-12-12: rút gọn lần 4 (không đổi thuật toán)
+
+Golden 9/9 và `.sol` của G7 giống hệt; `tests/check.sh` 13/13, 0 mismatch; `tools/polish_main` cho cùng `.sol` và cùng dòng RESULT với bản trước trên 7 lời giải (eil51 ×2, pr107, pla7397 ×2, pla33810 bsc/unc; có cả nhánh nhặt thêm đồ và ghé thêm thành phố). 0 cảnh báo cho cả 4 chương trình.
+
+- `extensions/polish/station_ls.cpp` viết lại gọn (397 → 289 dòng): bỏ bộ đếm không ai đọc (`rollbacks`, `rebuilds`, `lambda_relax`, `gain_T`); gộp `window_time`/`apply_window` vào `accept_if_faster`, `item_candidates`/`item_batch`/`add_first_item_that_fits`/`initial_lambda`/`city_batch` vào hai hàm refill; thêm `feasible_with()`.
+- `core/data_structures.cpp` gộp vào đầu `core/packing.cpp`; `cheap_lower`/`cheap_upper` → `cheap(c, load)`; `Pheromone::getPheromone` → `read_dir` (public).
+- Bỏ chú thích bên trong `tools/*.cpp`, `tests/check_main.cpp` (giữ khối đầu file: cách dùng, chứng minh cận của gapcert).
+- Số dòng: `main.cpp` + `core/` + `extensions/polish/` 1 722 → 1 611; toàn bộ `.cpp` 2 579 → 2 445.
+
+## 2026-12-13: bốn việc "mức 1" của `docs/newidea.md` (không đổi lời giải; báo cáo: `docs/1312report.md`)
+
+| Thay đổi | Ghi chú |
+|---|---|
+| `NextGrid::nearest(..., skip)`: `best_next` bắt đầu quét danh sách dự phòng từ `knn_backup_prefix[i]` (`core/setup.cpp`, `core/pheromone.cpp`) | Các phần tử bị bỏ qua là ô kNN của i, đã bị `mark` trước khi gọi, nên không bao giờ trúng. Không bớt được bộ nhớ: danh sách dự phòng còn là nguồn của kNN, 2-opt và polish |
+| `tests/check_main.cpp`: thêm `check_knn_prefix` (phần bị bỏ qua nằm trong kNN), `check_backup_list` (danh sách dự phòng == quét toàn bộ theo (d, id)) và tùy chọn `--nnants` | 4 lỗi cài thử đều bị bắt |
+| `tools/packbound_main.cpp` (mới): đo catch-rate của cận tĩnh c_j (`docs/next_improvement.md` §3.1) và điểm break suffix-min (§3.2), bằng cách phát lại vòng greedy; tự kiểm plan và RNG phát lại == `greedy_pack` | Không sửa lõi |
+| `GRID_DENSITY` 8 | Đã thử (golden, check giống hệt), **không đổi**: không nhanh hơn ngoài nhiễu |
+
+- Kiểm: golden 9/9 giống hệt bản trước; `tests/check.sh` (FULL) 16/16 và 27 run thêm (nnants 1/5/40/100, d2103, d15112, pla85900) 0 mismatch; 0 cảnh báo `-Wall -Wextra -Wshadow`.
+
+## 2026-12-13: tám việc "mức 2" của `docs/newidea.md` (báo cáo: `docs/1312report.md` phần II)
+
+| Thay đổi | Mặc định | Ghi chú |
+|---|---|---|
+| Cận tĩnh c_j = ν·w·d(city, dest)/vmax² đầu `try_add` (`core/packing.cpp`); `[pack]` in `lb=... (static N)` | luôn bật | Mọi quyết định giống hệt (c_j ≤ `lo`). Pack nhanh hơn 33–71 % trên unc/usw/cap01, bsc không đổi |
+| Lọc S2 trong `RouteLS` (`extensions/polish/station_ls.cpp`): cận dưới thời gian cửa sổ từ Fenwick độ dài chặng | **bật** (`--polish-ls-filter 1`) | Dãy move giống hệt bản chính xác; polish nhanh hơn 2.17 lần (28/28 `.sol` E3 cùng md5) |
+| Refill (iii): `swap_items`, `drop_stations` | tắt (`--polish-swap 1`) | Offline +0.10–0.23 % trên polish E3; chờ server |
+| `--hard-deadline 1`: kiểm đồng hồ trong construction và trước mỗi kiến | tắt | Overshoot vốn ≤ 0.28 s |
+| `--restart-every/-stag/-lambda/-bf`, `--mmas-time G` | = ngưỡng cũ / tắt | Cho E7b |
+| `tools/polish_main`: `--swap`, `--drop-trials`, `--ls-filter`/`--no-ls-filter`; RESULT thêm 8 cột | | |
+| `tests/check_main`: kiểm swap/drop, kiểm S2 (có lọc == không lọc) | | mutation m5, m6, m7 đều bị bắt |
+
+- Kiểm: golden 9/9 giống hệt bản trước (`build/r1312/g_l2b`); `tests/check.sh` FULL 16/16, 0 mismatch; 0 cảnh báo `-Wall -Wextra -Wshadow`.
+- Script mới: `results/l2_swap_offline/`, `results/l2_s2_offline/`, `results/l2_server/` (`remote_run.py`, `analyze.py`), `deploy_l2_server.ps1`.

@@ -1,55 +1,34 @@
-﻿// ThOP solver opt-ver-2: MAX-MIN Ant System + 2-opt + greedy item packing (see MAP.md).
+﻿// ThOP solver: MAX-MIN Ant System + 2-opt + greedy packing + station-route polish (see MAP.md).
 // Build: g++ -std=c++17 -O2 [-Wl,--stack,1073741824 on Windows] -o optv2 main.cpp
-// This file is the table of contents: the modules below are compiled as one unit, in this order.
-#include <bits/stdc++.h>
-#include "core/common.cpp"            // array limits, RNG, clock, log_debug (+ measurement counters)
-#include "core/config.cpp"            // command-line parameters
-#include "core/instance.cpp"          // cities, items, distances, kNN
-#include "core/packing.cpp"           // choose the items for a fixed route
-#include "core/route.cpp"             // route + plan (State), kNN lists
-#include "core/nextgrid.cpp"          // nearest unvisited city (fallback of the construction)
-#include "core/pheromone.cpp"         // pheromone store, evaporation, deposit
-#include "core/ant.cpp"               // one ant draws one route
-#include "core/colony.cpp"            // all ants draw their routes
-#include "core/two_opt.cpp"           // 2-opt local search on a route
-#include "diagnostics/report.cpp"     // measurement output only
-#include "core/solver.cpp"            // one generation: evaluate the ants, keep the best, update pheromone
-#include "core/setup.cpp"             // initial solution, initial pheromone, time limit
-#include "extensions/polish/polish_aco.cpp"   // --polish: station-route polish of the best solution
-#include "core/output.cpp"            // final summary and .sol file
-using namespace std;
+#include "core/common.cpp"
+#include "core/config.cpp"
+#include "core/instance.cpp"
+#include "core/packing.cpp"
+#include "core/nextgrid.cpp"
+#include "core/pheromone.cpp"
+#include "core/ant.cpp"
+#include "core/two_opt.cpp"
+#include "core/solver.cpp"
+#include "core/setup.cpp"
+#include "extensions/polish/polish_aco.cpp"
+#include "core/output.cpp"
 
 int main(int argc, char* argv[]) {
-    if (!parse_arguments(argc, argv) || !open_run_logs()) return 1;
-    if (!readData(params.inputfile)) {
-        log_debug("Cannot read: ", params.inputfile);
-        return 1;
-    }
-    log_debug("main: input loaded (", nCities, " cities, ", nItems, " items)");
-
-    packInit();                           // item lists per city
-    ACOinit();                            // kNN, initial solution (NN tour + 2-opt + pack), pheromone, ants
-    Pheromone.compute_heuristic();        // distance part of the ants' preference, once
-
+    if (!parse_arguments(argc, argv) || !open_run_logs() || !readData(params.inputfile)) return 1;
+    packInit();
+    ACOinit();
+    Pheromone.compute_heuristic();
     start_time = chrono::steady_clock::now();   // initialization is outside the time budget (like aco++)
-    Pheromone.compute_total_information();
-    cout << "begin try 0 \n";
-    cout.flush();
-
-    int iteration = 1;
-    while (!termination_criterion() &&
-           (params.max_generations == 0 || iteration <= params.max_generations)) {
-        log_debug("aco: generation ", iteration, " start");
-        solver.build_routes(iteration);                                   // 1. every ant draws a route
-        solver.evaluate_ants(iteration);                                  // 2-4. 2-opt, pack, keep the best
-        if (params.polish == 2) polish_periodic(iteration);               //      polish the best (default)
-        solver.update_pheromone(iteration);                               // 5-6. evaporate, deposit, restart if stuck
-        iteration++;
+    printf("begin try 0 \n");
+    fflush(stdout);
+    int it = 1;
+    for (; !termination_criterion() && (params.max_generations == 0 || it <= params.max_generations); it++) {
+        if (!solver.build_routes(it)) break;             // 1. every ant draws a route (false: hard deadline)
+        solver.evaluate_ants(it);                        // 2-4. 2-opt, pack, keep the best
+        if (params.polish == 2) polish_periodic(it);     //      polish the best
+        solver.update_pheromone(it);                     // 5-6. evaporate, deposit, restart if stuck
     }
-    log_debug("aco: stopping after ", iteration, " generations");
-    if (params.polish) polish_final(iteration - 1);
-
-    print_run_summary(iteration - 1);
+    if (params.polish) polish_final(it - 1);
+    print_run_summary(it - 1);
     write_solution(params.outputfile, solver.best_solution);
-    return 0;
 }

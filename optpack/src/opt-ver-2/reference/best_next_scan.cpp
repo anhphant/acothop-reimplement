@@ -1,9 +1,4 @@
-// LÀM GÌ:   "định nghĩa" của Ant::choose_best_next(): quét mọi thành phố chưa thăm, lấy thành phố có
-//           tau^alpha * eta^beta lớn nhất (hòa thì id nhỏ nhất). Bản gốc realbench ants.c:302, O(n).
-//           Pheromone::best_next() + nextGrid là bản nhanh của nó.
-// ĐẦU VÀO:  thành phố hiện tại i, mảng visited[].
-// ĐẦU RA:   thành phố được chọn, hoặc nCities + 1 nếu không còn thành phố nào.
-// GỌI TỪ:   chỉ từ tests/check_main.cpp.
+// Definition of Pheromone::best_next (tests only): O(n) argmax scan, realbench ants.c:302.
 int best_next_scan(int i, const bool* visited) {
     int next_city = nCities + 1;   // sentinel == instance.n
     double value_best = -1.0;      // total values are always >= 0

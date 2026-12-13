@@ -27,7 +27,12 @@ def read_instance(path):
 
 def check(inst_path, sol_path):
     """Return dict(profit, weight, cap, time, maxTime, feasible)."""
-    hdr, nodes, items = read_instance(inst_path)
+    return check_parsed(read_instance(inst_path), sol_path)
+
+
+def check_parsed(inst, sol_path):
+    """Same as check(), with the instance already read by read_instance() (reuse it for many solutions)."""
+    hdr, nodes, items = inst
     with open(sol_path) as f:
         lines = [l for l in f.read().splitlines() if l.strip()]
     cities = ast.literal_eval(lines[0])
